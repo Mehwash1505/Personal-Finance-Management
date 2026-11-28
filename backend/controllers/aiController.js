@@ -1,4 +1,4 @@
-const { GoogleGenerativeAI } = require('@google/generative-ai');
+const { GoogleGenAI } = require('@google/genai');
 const User = require('../models/User');
 const Bill = require('../models/Bill');
 const Goal = require('../models/Goal');
@@ -19,15 +19,18 @@ const plaidClient = new PlaidApi(plaidConfig);
 
 // Gemini AI config - with error handling
 let genAI;
+
 try {
   if (!process.env.GEMINI_API_KEY) {
-    console.error('❌ CRITICAL: GEMINI_API_KEY is not set in environment variables!');
+    console.error('GEMINI_API_KEY is not set!');
   } else {
-    genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
-    console.log('✅ Gemini AI initialized successfully');
+    genAI = new GoogleGenAI({
+      apiKey: process.env.GEMINI_API_KEY
+    });
+    console.log('Gemini AI initialized successfully');
   }
 } catch (error) {
-  console.error('❌ Error initializing Gemini AI:', error);
+  console.error('Error initializing Gemini AI:', error);
 }
 
 // Helper: Get current spending
@@ -72,13 +75,13 @@ const askAiAdvisor = async (req, res) => {
   const { userPrompt } = req.body;
   
   if (!userPrompt) {
-    console.log('❌ No prompt provided');
+    console.log('No prompt provided');
     return res.status(400).json({ message: 'Please ask a question.' });
   }
 
   // Check if API key is configured
   if (!process.env.GEMINI_API_KEY) {
-    console.error('❌ GEMINI_API_KEY is not configured');
+    console.error('GEMINI_API_KEY is not configured');
     return res.status(500).json({ 
       message: 'AI service is not configured. Please contact administrator.' 
     });
@@ -86,7 +89,7 @@ const askAiAdvisor = async (req, res) => {
 
   // Check if genAI was initialized
   if (!genAI) {
-    console.error('❌ Gemini AI not initialized');
+    console.error('Gemini AI not initialized');
     return res.status(500).json({ 
       message: 'AI service initialization failed. Please contact administrator.' 
     });
@@ -97,7 +100,7 @@ const askAiAdvisor = async (req, res) => {
     const user = await User.findById(req.user.id);
     
     if (!user) {
-      console.error('❌ User not found');
+      console.error('User not found');
       return res.status(404).json({ message: 'User not found' });
     }
     
@@ -114,9 +117,6 @@ const askAiAdvisor = async (req, res) => {
       Upcoming Bills: ${JSON.stringify(bills)}
       Recent Spending Summary: ${JSON.stringify(spendingSummary)}
     `;
-
-    console.log('Preparing AI prompt...');
-    const model = genAI.getGenerativeModel({ model: "gemini-2.5-pro" });
     const fullPrompt = `
       You are "Veritas", a professional and friendly AI financial advisor for a Personal Finance Management app.
       A user is asking for advice.
@@ -134,18 +134,21 @@ const askAiAdvisor = async (req, res) => {
     `;
 
     console.log('Calling Gemini AI...');
-    const result = await model.generateContent(fullPrompt);
-    const response = await result.response;
-    const aiText = response.text();
+    const result = await genAI.models.generateContent({
+     model: "gemini-3.1-pro-preview",
+     contents: fullPrompt
+    });
 
-    console.log('✅ AI response generated successfully');
+    const aiText = result.text;
+
+    console.log('AI response generated successfully');
     console.log('Response length:', aiText.length, 'characters');
     console.log('=== AI ADVISOR REQUEST COMPLETED ===\n');
     
     res.status(200).json({ response: aiText });
 
   } catch (error) {
-    console.error('\n❌ ERROR IN AI ADVISOR:');
+    console.error('\nERROR IN AI ADVISOR:');
     console.error('Error name:', error.name);
     console.error('Error message:', error.message);
     
