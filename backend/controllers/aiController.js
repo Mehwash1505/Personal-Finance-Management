@@ -138,7 +138,7 @@ const askAiAdvisor = async (req, res) => {
     console.log('Calling Gemini AI...');
 
     const result = await genAI.models.generateContent({
-      model: "gemini-3.1-flash",
+      model: "gemini-2.5-flash",
       contents: fullPrompt
     });
 
