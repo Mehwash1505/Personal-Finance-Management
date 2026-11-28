@@ -138,12 +138,12 @@ const askAiAdvisor = async (req, res) => {
     console.log('Calling Gemini AI...');
 
     const result = await genAI.models.generateContent({
-      model: "gemini-3.1-pro-preview",
+      model: "gemini-3.1-flash",
       contents: fullPrompt
     });
 
     const aiText = result.text;
-    
+
     console.log('AI response generated successfully');
     console.log('Response length:', aiText.length, 'characters');
     console.log('=== AI ADVISOR REQUEST COMPLETED ===\n');
