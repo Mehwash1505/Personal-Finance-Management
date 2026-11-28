@@ -26,7 +26,7 @@ import {
   summarizeTotals,
 } from '../utils/transactions';
 
-const CARD_CLASS = 'bg-slate-900/80 backdrop-blur border border-slate-800 p-6 rounded-xl shadow-2xl';
+const CARD_CLASS = 'card p-6';
 
 const pickArray = (result) =>
   result.status === 'fulfilled' && Array.isArray(result.value.data) ? result.value.data : [];
@@ -272,14 +272,14 @@ const DashboardPage = () => {
                   return (
                     <li
                       key={t.id}
-                      className="flex justify-between items-center border-b border-slate-800 pb-2"
+                      className="flex justify-between items-center border-b border-border pb-2"
                     >
                       <div>
-                        <p className="font-medium text-slate-100">
+                        <p className="font-medium text-text-light">
                           {t.name}
                         </p>
 
-                        <p className="text-sm text-slate-400">
+                        <p className="text-sm text-text-muted">
                           {t.category}
                         </p>
 
@@ -304,7 +304,7 @@ const DashboardPage = () => {
                   );
                 })
               ) : (
-                <p className="text-slate-400">
+                <p className="text-text-muted">
                   No transactions to display. Add a manual transaction or link your bank account.
                 </p>
               )}

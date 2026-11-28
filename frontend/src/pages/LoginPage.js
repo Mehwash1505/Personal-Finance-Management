@@ -62,7 +62,7 @@ const LoginPage = () => {
               <label className="block mb-2 text-sm font-medium text-text-muted">Email</label>
               <input
                 type="email" name="email" value={email} onChange={onChange}
-                className="w-full bg-slate-900/90 text-slate-100 placeholder-slate-400 border border-slate-700 rounded-lg px-3.5 py-2.5 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+                className="field"
                 required
               />
             </div>
@@ -70,7 +70,7 @@ const LoginPage = () => {
               <label className="block mb-2 text-sm font-medium text-text-muted">Password</label>
               <input
                 type="password" name="password" value={password} onChange={onChange}
-                className="w-full bg-slate-900/90 text-slate-100 placeholder-slate-400 border border-slate-700 rounded-lg px-3.5 py-2.5 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+                className="field"
                 required
               />
             </div>

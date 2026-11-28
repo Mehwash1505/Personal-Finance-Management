@@ -4,7 +4,7 @@ import { formatCompactCurrency, formatCurrency } from '../utils/currency';
 
 const MonthlySummaryChart = ({ data }) => {
   return (
-    <div className="bg-slate-900/80 backdrop-blur border border-slate-800 p-6 rounded-xl shadow-2xl">
+    <div className="card p-6">
       <h2 className="text-xl font-semibold mb-4 text-text-light">Monthly Income vs. Expenses</h2>
       {data?.length > 0 ? (
         <ResponsiveContainer width="100%" height={300}>
@@ -12,15 +12,15 @@ const MonthlySummaryChart = ({ data }) => {
             data={data}
             margin={{ top: 5, right: 16, left: 4, bottom: 5 }}
           >
-            <CartesianGrid strokeDasharray="3 3" stroke='#30363D'/>
-            <XAxis dataKey="month" tick={{ fill: '#7d8590' }}/>
-            <YAxis width={85} tick={{ fill: '#7d8590' }} tickFormatter={formatCompactCurrency} />
+            <CartesianGrid strokeDasharray="3 3" stroke='rgb(var(--c-border))'/>
+            <XAxis dataKey="month" tick={{ fill: 'rgb(var(--c-text-muted))' }}/>
+            <YAxis width={85} tick={{ fill: 'rgb(var(--c-text-muted))' }} tickFormatter={formatCompactCurrency} />
             <Tooltip
-              contentStyle={{ backgroundColor: '#161B22', border: '1px solid #30363d' }}
+              contentStyle={{ backgroundColor: 'rgb(var(--c-surface))', border: '1px solid rgb(var(--c-border))', color: 'rgb(var(--c-text-light))', borderRadius: 12 }}
               formatter={(value) => formatCurrency(value)}
               cursor={{fill: 'rgba(110, 118, 129, 0.2)'}}
             />
-            <Legend wrapperStyle={{ color: '#E6EDF3' }} />
+            <Legend wrapperStyle={{ color: 'rgb(var(--c-text-light))' }} />
             <Bar dataKey="Income" fill="#10B981" />
             <Bar dataKey="Expenses" fill="#3B82F6" />
           </BarChart>

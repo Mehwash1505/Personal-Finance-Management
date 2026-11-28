@@ -82,7 +82,7 @@ const SmartInsights = () => {
           {recurring.map((item) => (
             <li
               key={`${item.name}-${item.amount}-${item.lastDate}`}
-              className="bg-slate-950/50 border border-slate-800 rounded-xl p-5 flex justify-between items-start gap-4"
+              className="bg-background/60 border border-border rounded-xl p-5 flex justify-between items-start gap-4"
             >
               <div className="min-w-0">
                 <p className="font-semibold text-text-light truncate">{item.name}</p>
@@ -117,10 +117,10 @@ const SmartInsights = () => {
         {insights.map((insight) => (
           <li
             key={insight.id}
-            className={`bg-slate-950/50 border border-slate-800 border-l-4 ${SEVERITY_STYLES[insight.severity]} rounded-xl p-5`}
+            className={`bg-background/60 border border-border border-l-4 ${SEVERITY_STYLES[insight.severity]} rounded-xl p-5`}
           >
-            <p className="font-semibold tracking-tight text-slate-100">{insight.title}</p>
-            {insight.message && <p className="text-sm leading-relaxed text-slate-400 mt-1.5">{insight.message}</p>}
+            <p className="font-semibold tracking-tight text-text-light">{insight.title}</p>
+            {insight.message && <p className="mt-1.5 text-sm leading-relaxed text-text-muted">{insight.message}</p>}
           </li>
         ))}
       </ul>
@@ -128,7 +128,7 @@ const SmartInsights = () => {
   };
 
   return (
-    <div className="bg-slate-900/80 backdrop-blur border border-slate-800 p-6 rounded-xl shadow-2xl">
+    <div className="card p-6">
       <h2 className="text-xl font-semibold mb-4 text-text-light">Smart Insights</h2>
       {renderBody()}
       {status === 'ready' && renderRecurring()}

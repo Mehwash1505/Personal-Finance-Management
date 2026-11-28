@@ -27,7 +27,7 @@ const BudgetForm = ({ onBudgetSet }) => {
       <h3 className="text-lg font-semibold text-text-light">Set a Budget</h3>
       <div>
         <label className="block text-sm font-medium text-text-muted mb-1">Category</label>
-        <select value={category} onChange={(e) => setCategory(e.target.value)} className="w-full bg-slate-900/90 text-slate-100 placeholder-slate-400 border border-slate-700 rounded-lg px-3.5 py-2.5 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500">
+        <select value={category} onChange={(e) => setCategory(e.target.value)} className="field">
           <option value="FOOD_AND_DRINK">Food & Drink</option>
           <option value="TRAVEL">Travel</option>
           <option value="TRANSPORTATION">Transportation</option>
@@ -39,7 +39,7 @@ const BudgetForm = ({ onBudgetSet }) => {
       </div>
       <div>
         <label className="block text-sm font-medium text-text-muted mb-1">Limit (₹)</label>
-        <input type="number" value={limit} onChange={(e) => setLimit(e.target.value)} placeholder="e.g., 500" className="w-full bg-slate-900/90 text-slate-100 placeholder-slate-400 border border-slate-700 rounded-lg px-3.5 py-2.5 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500" required />
+        <input type="number" value={limit} onChange={(e) => setLimit(e.target.value)} placeholder="e.g., 500" className="field" required />
       </div>
       <button type="submit" className="w-full py-2 bg-secondary text-white font-semibold rounded-lg hover:bg-opacity-90 transition-colors shadow-lg shadow-green-500/20">Set Budget</button>
     </form>

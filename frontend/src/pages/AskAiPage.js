@@ -1,15 +1,21 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion } from 'framer-motion';
-import { PaperAirplaneIcon } from '@heroicons/react/24/solid';
+import { PaperAirplaneIcon, SparklesIcon } from '@heroicons/react/24/solid';
 import toast from 'react-hot-toast';
 import { api } from '../config/api';
 
-const INPUT_CLASS =
-  'flex-1 bg-slate-900/90 text-slate-100 placeholder-slate-400 border border-slate-700 rounded-lg px-3.5 py-2.5 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500';
+const REQUEST_TIMEOUT_MS = 15000;
+
+const QUICK_ASKS = [
+  'Analyze my spending this month',
+  'How can I save more?',
+  'Review my linked bank balance',
+  'Check upcoming bills',
+];
 
 const AskAiPage = () => {
   const [messages, setMessages] = useState([
-    { from: 'ai', text: "Hi! I'm Veritas, your financial advisor. How can I help you today?" }
+    { from: 'ai', text: "Hi! I'm Veritas, your financial advisor. Ask me anything about your money." },
   ]);
   const [prompt, setPrompt] = useState('');
   const [isReplying, setIsReplying] = useState(false);
@@ -17,82 +23,126 @@ const AskAiPage = () => {
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages]);
+  }, [messages, isReplying]);
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    const question = prompt.trim();
+  const sendQuestion = async (text) => {
+    const question = text.trim();
     if (!question || isReplying) return;
 
-    setMessages(prev => [...prev, { from: 'user', text: question }]);
+    setMessages((prev) => [...prev, { from: 'user', text: question }]);
     setPrompt('');
     setIsReplying(true);
 
     try {
-      const { data } = await api.post('/api/ai/ask', { userPrompt: question });
+      const { data } = await api.post(
+        '/api/ai/ask',
+        { userPrompt: question },
+        { timeout: REQUEST_TIMEOUT_MS }
+      );
 
-      setMessages(prev => [
+      setMessages((prev) => [
         ...prev,
-        { from: 'ai', text: data.response, notice: data.notice },
+        { from: 'ai', text: data.response, notice: data.notice, source: data.source },
       ]);
     } catch (error) {
-      const serverMessage = error.response?.data?.message || 'Sorry, I am having trouble connecting right now.';
-      toast.error(serverMessage);
-      setMessages(prev => [...prev, { from: 'ai', text: serverMessage }]);
+      const timedOut = error.code === 'ECONNABORTED';
+      const text = timedOut
+        ? 'Veritas took too long to respond. Please try again in a moment.'
+        : error.response?.data?.message || 'Sorry, I am having trouble connecting right now.';
+      toast.error(text);
+      setMessages((prev) => [...prev, { from: 'ai', text }]);
     } finally {
       setIsReplying(false);
     }
   };
 
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    sendQuestion(prompt);
+  };
+
   return (
     <motion.div
-      className="container mx-auto p-4 flex flex-col h-[calc(100vh-100px)]"
-      initial={{ opacity: 0 }} animate={{ opacity: 1 }}
+      className="container mx-auto flex h-[calc(100vh-120px)] max-w-4xl flex-col px-2 py-6"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
     >
-      <h1 className="text-4xl font-bold text-text-light my-6">Ask Veritas (AI Advisor)</h1>
-
-      <div className="flex-1 overflow-y-auto space-y-4 p-4 bg-surface/80 backdrop-blur-xl border border-border rounded-xl shadow-2xl">
-        {messages.map((msg, index) => (
-          <div key={index} className={`flex ${msg.from === 'user' ? 'justify-end' : 'justify-start'}`}>
-            <div
-              className={`max-w-lg p-3 rounded-xl shadow whitespace-pre-line ${
-                msg.from === 'user'
-                ? 'bg-primary text-white'
-                : 'bg-surface-dark text-text-light'
-              }`}
-            >
-              {msg.text}
-              {msg.notice && <p className="mt-2 text-xs text-text-muted">{msg.notice}</p>}
-            </div>
-          </div>
-        ))}
-        {isReplying && (
-          <div className="flex justify-start">
-            <div className="max-w-lg p-3 rounded-xl bg-surface-dark text-text-muted">
-              Veritas is typing...
-            </div>
-          </div>
-        )}
-        <div ref={messagesEndRef} />
+      <div className="mb-4">
+        <h1 className="text-3xl font-bold tracking-tight text-text-light">Ask Veritas</h1>
+        <p className="text-sm text-text-muted">Your AI advisor, grounded in your own balances and spending.</p>
       </div>
 
-      <form onSubmit={handleSubmit} className="mt-6 flex items-center space-x-2">
-        <input
-          type="text"
-          value={prompt}
-          onChange={(e) => setPrompt(e.target.value)}
-          placeholder="Ask about your spending, budgets, or how to save..."
-          className={INPUT_CLASS}
-          disabled={isReplying}
-        />
-        <button
-          type="submit"
-          className="bg-primary text-white p-3 rounded-lg hover:bg-primary-hover disabled:opacity-50"
-          disabled={!prompt.trim() || isReplying}
-        >
-          <PaperAirplaneIcon className="w-6 h-6" />
-        </button>
-      </form>
+      <div className="card flex flex-1 flex-col overflow-hidden">
+        <div className="flex-1 space-y-4 overflow-y-auto p-5">
+          {messages.map((msg, index) => (
+            <div key={index} className={`flex items-end gap-2 ${msg.from === 'user' ? 'justify-end' : 'justify-start'}`}>
+              {msg.from === 'ai' && (
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-emerald-400 to-indigo-600 text-xs font-bold text-white">
+                  V
+                </span>
+              )}
+              <div
+                className={`max-w-[80%] whitespace-pre-line rounded-2xl px-4 py-3 text-sm leading-relaxed shadow-sm ${
+                  msg.from === 'user'
+                    ? 'rounded-br-sm bg-indigo-600 text-white'
+                    : 'rounded-bl-sm bg-surface-dark text-text-light'
+                }`}
+              >
+                {msg.text}
+                {msg.notice && <p className="mt-2 text-xs text-text-muted">{msg.notice}</p>}
+              </div>
+            </div>
+          ))}
+
+          {isReplying && (
+            <div className="flex items-center gap-2">
+              <span className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-emerald-400 to-indigo-600 text-xs font-bold text-white">
+                V
+              </span>
+              <div className="rounded-2xl rounded-bl-sm bg-surface-dark px-4 py-3 text-sm text-text-muted">
+                <span className="animate-pulse">Veritas is thinking...</span>
+              </div>
+            </div>
+          )}
+          <div ref={messagesEndRef} />
+        </div>
+
+        <div className="border-t border-border p-4">
+          <div className="mb-3 flex flex-wrap gap-2">
+            {QUICK_ASKS.map((item) => (
+              <button
+                key={item}
+                type="button"
+                disabled={isReplying}
+                onClick={() => sendQuestion(item)}
+                className="inline-flex items-center gap-1.5 rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-medium text-indigo-700 transition-colors hover:bg-indigo-100 disabled:opacity-50 dark:border-indigo-500/30 dark:bg-indigo-500/10 dark:text-indigo-300 dark:hover:bg-indigo-500/20"
+              >
+                <SparklesIcon className="h-3.5 w-3.5" />
+                {item}
+              </button>
+            ))}
+          </div>
+
+          <form onSubmit={handleSubmit} className="flex items-center gap-2">
+            <input
+              type="text"
+              value={prompt}
+              onChange={(e) => setPrompt(e.target.value)}
+              placeholder="Ask about your spending, budgets, or how to save..."
+              className="field"
+              disabled={isReplying}
+            />
+            <button
+              type="submit"
+              aria-label="Send question"
+              className="flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-xl bg-primary text-white shadow-sm transition-colors hover:bg-primary-hover disabled:opacity-50"
+              disabled={!prompt.trim() || isReplying}
+            >
+              <PaperAirplaneIcon className="h-5 w-5" />
+            </button>
+          </form>
+        </div>
+      </div>
     </motion.div>
   );
 };

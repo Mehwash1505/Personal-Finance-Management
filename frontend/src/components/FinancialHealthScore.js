@@ -51,7 +51,7 @@ const FinancialHealthScore = () => {
 
       <div className="relative h-40 w-40">
         <svg viewBox="0 0 120 120" className="h-full w-full -rotate-90">
-          <circle cx="60" cy="60" r={RING_RADIUS} fill="none" strokeWidth="10" className="stroke-slate-800" />
+          <circle cx="60" cy="60" r={RING_RADIUS} fill="none" strokeWidth="10" className="stroke-border" />
           <motion.circle
             cx="60"
             cy="60"

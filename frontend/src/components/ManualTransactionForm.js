@@ -12,7 +12,7 @@ const EMPTY_FORM = {
 };
 
 const inputClass = (error) =>
-  `w-full bg-slate-900/90 text-slate-100 placeholder-slate-400 border rounded-lg px-3.5 py-2.5 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 ${error ? 'border-red-500' : 'border-slate-700'}`;
+  `field ${error ? '!border-danger' : ''}`;
 
 const FieldError = ({ message }) =>
   message ? <p className="text-xs text-danger mt-1">{message}</p> : null;

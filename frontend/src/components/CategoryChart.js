@@ -60,7 +60,7 @@ const CategoryChart = ({ transactions }) => {
 
             <Tooltip
               formatter={(value) => formatCurrency(value)}
-              contentStyle={{ backgroundColor: '#161B22', border: '1px solid #30363d' }}
+              contentStyle={{ backgroundColor: 'rgb(var(--c-surface))', border: '1px solid rgb(var(--c-border))', color: 'rgb(var(--c-text-light))', borderRadius: 12 }}
             />
 
             <Legend
@@ -68,7 +68,7 @@ const CategoryChart = ({ transactions }) => {
               align="right"
               verticalAlign="middle"
               iconType="square"
-              wrapperStyle={{ color: '#E6EDF3', paddingLeft: '20px' }}
+              wrapperStyle={{ color: 'rgb(var(--c-text-light))', paddingLeft: '20px' }}
             />
           </PieChart>
         </ResponsiveContainer>

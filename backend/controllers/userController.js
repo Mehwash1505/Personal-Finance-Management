@@ -109,6 +109,10 @@ const updateUserProfile = async (req, res) => {
 
     user.name = req.body.name || user.name;
 
+    if (['INR', 'USD'].includes(req.body.currency)) {
+      user.currency = req.body.currency;
+    }
+
     if (req.body.preferences) {
       user.notificationPreferences = {
         ...user.notificationPreferences?.toObject?.(),
@@ -126,6 +130,7 @@ const updateUserProfile = async (req, res) => {
       token: req.headers.authorization?.split(' ')[1],
       notificationPreferences: updatedUser.notificationPreferences,
       isTwoFactorEnabled: updatedUser.isTwoFactorEnabled,
+      currency: updatedUser.currency,
     });
   } catch (error) {
     console.error('Profile update error:', error);

@@ -1,26 +1,44 @@
-/* body {
-  margin: 0;
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen',
-    'Ubuntu', 'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue',
-    sans-serif;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-}
-
-code { 
-  font-family: source-code-pro, Menlo, Monaco, Consolas, 'Courier New',
-    monospace;
-} */
-
 @import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap');
 
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
-body {
-  @apply bg-background text-text-light antialiased;
-  /* Subtle Aurora background effect */
-  background-image: radial-gradient(at 47% 33%, hsl(240, 20%, 25%) 0, transparent 59%), 
-                    radial-gradient(at 82% 65%, hsl(218, 89%, 20%) 0, transparent 55%);
+:root {
+  --c-background: 248 250 252;
+  --c-surface: 255 255 255;
+  --c-surface-dark: 241 245 249;
+  --c-border: 226 232 240;
+  --c-text-light: 15 23 42;
+  --c-text-muted: 100 116 139;
+}
+
+:root.dark {
+  --c-background: 9 13 22;
+  --c-surface: 17 24 39;
+  --c-surface-dark: 30 41 59;
+  --c-border: 30 41 59;
+  --c-text-light: 241 245 249;
+  --c-text-muted: 148 163 184;
+}
+
+html {
+  @apply antialiased;
+  background-color: rgb(var(--c-background));
+  color: rgb(var(--c-text-light));
+  color-scheme: light;
+}
+
+html.dark {
+  color-scheme: dark;
+}
+
+@layer components {
+  .field {
+    @apply w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-2.5 text-slate-900 placeholder-slate-400 transition-colors focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-100;
+  }
+
+  .card {
+    @apply rounded-xl border border-slate-200/90 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900;
+  }
 }

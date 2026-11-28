@@ -23,7 +23,7 @@ import {
 const PAGE_SIZE = 10;
 const CARD_CLASS = 'bg-surface/80 backdrop-blur-xl border border-border p-6 rounded-xl shadow-2xl';
 const FIELD_CLASS =
-  'w-full bg-slate-900/90 text-slate-100 placeholder-slate-400 border border-slate-700 rounded-lg px-3.5 py-2.5 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500';
+  'field';
 const EMPTY_FILTERS = { search: '', category: 'all', type: 'all', dateFrom: '', dateTo: '' };
 
 const SORT_LABELS = { date: 'Date', name: 'Name', category: 'Category', amount: 'Amount' };

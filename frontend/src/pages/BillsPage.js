@@ -55,15 +55,15 @@ const BillsPage = () => {
               <h3 className="text-lg font-semibold text-text-light">Add New Bill</h3>
               <div>
                 <label className="block text-sm font-medium text-text-muted mb-1">Name</label>
-                <input type="text" value={formData.name} onChange={(e) => setFormData({...formData, name: e.target.value})} placeholder="e.g., Netflix" className="w-full bg-slate-900/90 text-slate-100 placeholder-slate-400 border border-slate-700 rounded-lg px-3.5 py-2.5 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500" required />
+                <input type="text" value={formData.name} onChange={(e) => setFormData({...formData, name: e.target.value})} placeholder="e.g., Netflix" className="field" required />
               </div>
               <div>
                 <label className="block text-sm font-medium text-text-muted mb-1">Amount</label>
-                <input type="number" value={formData.amount} onChange={(e) => setFormData({...formData, amount: e.target.value})} placeholder="₹15.99" className="w-full bg-slate-900/90 text-slate-100 placeholder-slate-400 border border-slate-700 rounded-lg px-3.5 py-2.5 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500" required />
+                <input type="number" value={formData.amount} onChange={(e) => setFormData({...formData, amount: e.target.value})} placeholder="₹15.99" className="field" required />
               </div>
               <div>
                 <label className="block text-sm font-medium text-text-muted mb-1">Due Date</label>
-                <input type="date" value={formData.dueDate} onChange={(e) => setFormData({...formData, dueDate: e.target.value})} className="w-full bg-slate-900/90 text-slate-100 placeholder-slate-400 border border-slate-700 rounded-lg px-3.5 py-2.5 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500" required />
+                <input type="date" value={formData.dueDate} onChange={(e) => setFormData({...formData, dueDate: e.target.value})} className="field" required />
               </div>
               <button type="submit" className="w-full py-2 bg-primary text-white font-bold rounded-lg hover:bg-primary-hover shadow-lg">Add Bill</button>
             </form>

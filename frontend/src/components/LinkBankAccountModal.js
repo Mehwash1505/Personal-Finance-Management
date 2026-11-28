@@ -10,8 +10,6 @@ const AA_PROVIDERS = [
   { value: 'finvu', label: 'Finvu' },
 ];
 const MOBILE_PATTERN = /^[6-9]\d{9}$/;
-const FIELD_CLASS =
-  'w-full bg-slate-900/90 text-slate-100 placeholder-slate-400 border border-slate-700 rounded-lg px-3.5 py-2.5 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500';
 const PERMISSIONS = [
   'Fetch current account balance',
   'Fetch transaction history (last 12 months)',
@@ -19,12 +17,8 @@ const PERMISSIONS = [
   'Consent validity: 1 year',
   'You can revoke consent at any time',
 ];
-const TABS = [
-  { key: 'indian', label: 'Indian Bank (RBI AA)' },
-  { key: 'global', label: 'Global Bank (Plaid)' },
-];
 
-const LinkBankAccountModal = ({ isOpen, onClose, onPlaidConnect, isPlaidReady, onLinked }) => {
+const LinkBankAccountModal = ({ isOpen, onClose, onPlaidConnect, isPlaidReady = false, onLinked }) => {
   const [tab, setTab] = useState('indian');
   const [step, setStep] = useState('details');
   const [bankName, setBankName] = useState(BANKS[0]);
@@ -36,6 +30,11 @@ const LinkBankAccountModal = ({ isOpen, onClose, onPlaidConnect, isPlaidReady, o
   const [isVerifying, setIsVerifying] = useState(false);
 
   if (!isOpen) return null;
+
+  const tabs = [
+    { key: 'indian', label: 'Indian Bank (RBI AA)' },
+    ...(onPlaidConnect ? [{ key: 'global', label: 'Global Bank (Plaid)' }] : []),
+  ];
 
   const handleClose = () => {
     setTab('indian');
@@ -96,10 +95,10 @@ const LinkBankAccountModal = ({ isOpen, onClose, onPlaidConnect, isPlaidReady, o
   };
 
   const renderIndianDetails = () => (
-    <form onSubmit={requestOtp} className="space-y-4">
+    <form onSubmit={requestOtp} className="space-y-5">
       <div>
-        <label className="block text-sm font-medium text-slate-400 mb-1.5">Bank</label>
-        <select value={bankName} onChange={(e) => setBankName(e.target.value)} className={FIELD_CLASS}>
+        <label className="mb-1.5 block text-sm font-medium text-text-muted">Bank</label>
+        <select value={bankName} onChange={(e) => setBankName(e.target.value)} className="field">
           {BANKS.map((bank) => (
             <option key={bank} value={bank}>{bank}</option>
           ))}
@@ -107,7 +106,7 @@ const LinkBankAccountModal = ({ isOpen, onClose, onPlaidConnect, isPlaidReady, o
       </div>
 
       <div>
-        <label className="block text-sm font-medium text-slate-400 mb-1.5">Mobile number (linked to your bank)</label>
+        <label className="mb-1.5 block text-sm font-medium text-text-muted">Mobile number (linked to your bank)</label>
         <input
           type="tel"
           inputMode="numeric"
@@ -115,26 +114,26 @@ const LinkBankAccountModal = ({ isOpen, onClose, onPlaidConnect, isPlaidReady, o
           value={mobile}
           onChange={(e) => setMobile(e.target.value.replace(/\D/g, ''))}
           placeholder="10-digit mobile"
-          className={FIELD_CLASS}
+          className="field"
           required
         />
       </div>
 
       <div>
-        <label className="block text-sm font-medium text-slate-400 mb-1.5">Account Aggregator</label>
-        <select value={provider} onChange={(e) => setProvider(e.target.value)} className={FIELD_CLASS}>
+        <label className="mb-1.5 block text-sm font-medium text-text-muted">Account Aggregator</label>
+        <select value={provider} onChange={(e) => setProvider(e.target.value)} className="field">
           {AA_PROVIDERS.map((item) => (
             <option key={item.value} value={item.value}>{item.label}</option>
           ))}
         </select>
-        <p className="mt-2 text-xs text-slate-400">
-          AA handle: <span className="font-mono text-slate-200">{mobile || '<mobile>'}@{provider}</span>
+        <p className="mt-2 text-xs text-text-muted">
+          AA handle: <span className="font-mono text-text-light">{mobile || '<mobile>'}@{provider}</span>
         </p>
       </div>
 
-      <div className="rounded-lg border border-slate-800 bg-slate-950/50 p-4">
-        <p className="mb-2 text-sm font-semibold text-slate-100">Consent permissions</p>
-        <ul className="list-disc list-inside space-y-1 text-sm text-slate-400">
+      <div className="rounded-xl border border-border bg-background p-4">
+        <p className="mb-2 text-sm font-semibold text-text-light">Consent permissions</p>
+        <ul className="list-inside list-disc space-y-1 text-sm text-text-muted">
           {PERMISSIONS.map((item) => (
             <li key={item}>{item}</li>
           ))}
@@ -144,7 +143,7 @@ const LinkBankAccountModal = ({ isOpen, onClose, onPlaidConnect, isPlaidReady, o
       <button
         type="submit"
         disabled={isRequesting}
-        className="w-full py-2.5 rounded-lg bg-primary text-white font-semibold hover:bg-primary-hover shadow-lg shadow-blue-500/20 disabled:opacity-50"
+        className="w-full rounded-xl bg-primary py-3 font-semibold text-white shadow-sm transition-colors hover:bg-primary-hover disabled:opacity-50"
       >
         {isRequesting ? 'Sending OTP...' : 'Send OTP'}
       </button>
@@ -152,13 +151,13 @@ const LinkBankAccountModal = ({ isOpen, onClose, onPlaidConnect, isPlaidReady, o
   );
 
   const renderOtpStep = () => (
-    <form onSubmit={verifyOtp} className="space-y-4">
-      <p className="text-sm text-slate-300">
+    <form onSubmit={verifyOtp} className="space-y-5">
+      <p className="text-sm text-text-muted">
         Enter the 6-digit OTP sent to your {pending.bankName} mobile number +91 {mobile}.
       </p>
 
       {pending.provider === 'sandbox' && (
-        <div className="inline-flex items-center rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-300">
+        <div className="inline-flex items-center rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-medium text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300">
           Sandbox Mode — use OTP 123456
         </div>
       )}
@@ -170,7 +169,7 @@ const LinkBankAccountModal = ({ isOpen, onClose, onPlaidConnect, isPlaidReady, o
         value={otp}
         onChange={(e) => setOtp(e.target.value.replace(/\D/g, ''))}
         placeholder="6-digit OTP"
-        className={`${FIELD_CLASS} tracking-widest text-center text-lg`}
+        className="field text-center text-lg tracking-widest"
         autoFocus
       />
 
@@ -181,16 +180,16 @@ const LinkBankAccountModal = ({ isOpen, onClose, onPlaidConnect, isPlaidReady, o
             setStep('details');
             setOtp('');
           }}
-          className="py-2 px-4 rounded-lg border border-slate-700 text-slate-200 hover:border-blue-500 transition-colors"
+          className="rounded-xl border border-border px-4 py-2.5 font-medium text-text-light transition-colors hover:border-primary"
         >
           Back
         </button>
         <button
           type="submit"
           disabled={isVerifying || otp.length !== 6}
-          className="py-2 px-4 rounded-lg bg-primary text-white font-semibold hover:bg-primary-hover disabled:opacity-50"
+          className="rounded-xl bg-primary px-5 py-2.5 font-semibold text-white hover:bg-primary-hover disabled:opacity-50"
         >
-          {isVerifying ? 'Verifying...' : 'Verify & Link'}
+          {isVerifying ? 'Verifying...' : 'Verify & link'}
         </button>
       </div>
     </form>
@@ -198,57 +197,59 @@ const LinkBankAccountModal = ({ isOpen, onClose, onPlaidConnect, isPlaidReady, o
 
   const renderPlaidTab = () => (
     <div className="space-y-4">
-      <p className="text-sm text-slate-400">
-        Connect international bank accounts securely through Plaid.
-      </p>
+      <p className="text-sm text-text-muted">Connect international bank accounts securely through Plaid.</p>
       <button
         type="button"
         onClick={onPlaidConnect}
         disabled={!isPlaidReady}
-        className="w-full py-2.5 rounded-lg bg-primary text-white font-semibold hover:bg-primary-hover disabled:opacity-50"
+        className="w-full rounded-xl bg-primary py-3 font-semibold text-white hover:bg-primary-hover disabled:opacity-50"
       >
         Connect with Plaid
       </button>
-      {!isPlaidReady && <p className="text-xs text-slate-500">Preparing secure connection...</p>}
+      {!isPlaidReady && <p className="text-xs text-text-muted">Preparing secure connection...</p>}
     </div>
   );
 
+  const activeTab = tabs.some((item) => item.key === tab) ? tab : 'indian';
+
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-sm p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
       aria-labelledby="link-bank-title"
     >
-      <div className="w-full max-w-lg rounded-2xl border border-slate-800 bg-slate-900/95 shadow-2xl">
-        <div className="flex items-center justify-between border-b border-slate-800 px-6 py-4">
-          <h2 id="link-bank-title" className="text-lg font-semibold text-slate-100">Link a Bank Account</h2>
-          <button type="button" onClick={handleClose} aria-label="Close" className="text-slate-400 hover:text-slate-100">
+      <div className="card w-full max-w-lg shadow-2xl">
+        <div className="flex items-center justify-between border-b border-border px-6 py-4">
+          <h2 id="link-bank-title" className="text-lg font-semibold text-text-light">Link a bank account</h2>
+          <button type="button" onClick={handleClose} aria-label="Close" className="text-text-muted hover:text-text-light">
             <XMarkIcon className="h-6 w-6" />
           </button>
         </div>
 
-        <div role="tablist" className="flex gap-2 px-6 pt-4">
-          {TABS.map((item) => (
-            <button
-              key={item.key}
-              type="button"
-              role="tab"
-              aria-selected={tab === item.key}
-              onClick={() => setTab(item.key)}
-              className={`rounded-lg px-4 py-2 text-sm font-semibold transition-colors ${
-                tab === item.key
-                  ? 'bg-primary text-white'
-                  : 'text-slate-400 hover:text-slate-100'
-              }`}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
+        {tabs.length > 1 && (
+          <div role="tablist" className="flex gap-2 px-6 pt-4">
+            {tabs.map((item) => (
+              <button
+                key={item.key}
+                type="button"
+                role="tab"
+                aria-selected={activeTab === item.key}
+                onClick={() => setTab(item.key)}
+                className={`rounded-lg px-4 py-2 text-sm font-semibold transition-colors ${
+                  activeTab === item.key
+                    ? 'bg-primary text-white'
+                    : 'text-text-muted hover:text-text-light'
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        )}
 
         <div className="p-6">
-          {tab === 'indian'
+          {activeTab === 'indian'
             ? step === 'details' ? renderIndianDetails() : renderOtpStep()
             : renderPlaidTab()}
         </div>
