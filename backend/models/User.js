@@ -6,10 +6,12 @@ const userSchema = mongoose.Schema(
       type: String,
       required: [true, 'Please add a name'],
     }, 
-    email: { 
+    email: {
       type: String,
       required: [true, 'Please add an email'],
       unique: true,
+      lowercase: true,
+      trim: true,
     },
     password: {
       type: String,
@@ -45,6 +47,27 @@ const userSchema = mongoose.Schema(
       default: false,
     },
 
+    linkedIndianAccounts: [
+      {
+        bankName: { type: String, required: true },
+        accountMasked: { type: String },
+        accountType: { type: String },
+        balance: { type: Number, default: 0 },
+        aaHandle: { type: String },
+        consentId: { type: String, required: true },
+        consentStatus: {
+          type: String,
+          enum: ['PENDING', 'ACTIVE', 'REVOKED'],
+          default: 'PENDING',
+        },
+        lastSynced: { type: Date },
+      },
+    ],
+
+    currency: {
+      type: String,
+      default: 'INR',
+    },
   },
   {
     timestamps: true, // Automatically creates createdAt and updatedAt fields

@@ -24,10 +24,31 @@ const transactionSchema = mongoose.Schema(
       type: String, // 'income' or 'expense'
       required: [true, 'Please specify the type'],
     },
+    date: {
+      type: Date,
+      default: Date.now,
+    },
+    source: {
+      type: String,
+      enum: ['manual', 'statement', 'aa', 'plaid'],
+      default: 'manual',
+    },
+    merchant: {
+      type: String,
+    },
+    accountName: {
+      type: String,
+    },
+    txnHash: {
+      type: String,
+    },
   },
   {
     timestamps: true,
   }
 );
+
+transactionSchema.index({ user: 1, date: -1 });
+transactionSchema.index({ user: 1, txnHash: 1 }, { sparse: true });
 
 module.exports = mongoose.model('Transaction', transactionSchema);

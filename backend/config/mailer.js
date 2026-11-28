@@ -1,57 +1,70 @@
-//final file for mailer system
 
 const nodemailer = require('nodemailer');
 
-let transporter;  
+let transporter;
 
-// Yeh function Ethereal se ek TEST account banayega
-const setupTransporter = async () => { 
-  if (transporter) return transporter; // Sirf ek baar banao
- 
+const setupTransporter = async () => {
+  if (transporter) return transporter;
+
   try {
+    const emailPort = Number(process.env.EMAIL_PORT);
+
+    if (!process.env.EMAIL_HOST || !emailPort ||
+        !process.env.EMAIL_USER || !process.env.EMAIL_PASS) {
+      throw new Error('Email configuration is incomplete. Check EMAIL_HOST, EMAIL_PORT, EMAIL_USER and EMAIL_PASS.');
+    }
+
     transporter = nodemailer.createTransport({
       host: process.env.EMAIL_HOST,
-      port: process.env.EMAIL_PORT,
-      secure: process.env.EMAIL_PORT == 587, // true for 587, false for other ports
+      port: emailPort,
+      secure: Number(process.env.EMAIL_PORT) === 465,
       auth: {
         user: process.env.EMAIL_USER,
         pass: process.env.EMAIL_PASS,
       },
-    }); 
+    });
 
-    // Connection ko verify kar lete hain
     await transporter.verify();
-    console.log(" Mail transporter is ready to send emails.");
-    
+
+    console.log('Mail transporter is ready to send emails.');
+
     return transporter;
+
   } catch (error) {
-    console.error("Error setting up mail transporter:", error);
+    console.error('Error setting up mail transporter:', error);
+    transporter = undefined;
+    return null;
   }
 };
 
-// Yeh hamara main email bhejme wala function hai
 const sendEmail = async ({ to, subject, text, html }) => {
   if (!transporter) {
     await setupTransporter();
   }
-  
+
+  if (!transporter) {
+    throw new Error('Email transporter is unavailable. Check SMTP configuration.');
+  }
+
   try {
     const info = await transporter.sendMail({
-      from: '"PFM Dashboard" <asmanasreen388@gmail.com>',
-      to: to, // email address
-      subject: subject,
-      text: text,
-      html: html,
+      from: `"PFM Dashboard" <${process.env.EMAIL_USER}>`,
+      to,
+      subject,
+      text,
+      html,
     });
 
-    console.log('Message sent: %s', info.messageId);
+    console.log('Message sent:', info.messageId);
 
-    // Preview URL Ethereal par email check karne ke liye
     if (process.env.EMAIL_HOST === 'smtp.ethereal.email') {
-     console.log('Preview URL: %s', nodemailer.getTestMessageUrl(info));
+      console.log('Preview URL:', nodemailer.getTestMessageUrl(info));
     }
+
+    return info;
+
   } catch (error) {
-    console.error("Error sending email:", error);
+    console.error('Error sending email:', error);
     throw error;
   }
 };

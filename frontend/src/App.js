@@ -13,7 +13,8 @@ import InvestmentsPage from './pages/InvestmentsPage';
 import BillsPage from './pages/BillsPage';
 import { Toaster } from 'react-hot-toast';
 import Verify2FAPage from './pages/Verify2FAPage';
-import AskAiPage from './pages/AskAiPage'; 
+import AskAiPage from './pages/AskAiPage';
+import TransactionsPage from './pages/TransactionsPage';
 
 function App() {
   return (
@@ -35,6 +36,10 @@ function App() {
           <Route path="/dashboard" element={<ProtectedRoute />}>
             <Route index element={<DashboardPage />} />
             <Route path='goals' element= {<GoalsPage />}/>
+          </Route>
+
+          <Route path="/transactions" element={<ProtectedRoute />}>
+            <Route index element={<TransactionsPage />} />
           </Route>
 
           <Route path="/bills" element={<ProtectedRoute />}>

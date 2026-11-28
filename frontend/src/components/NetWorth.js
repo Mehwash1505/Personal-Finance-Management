@@ -2,6 +2,7 @@ import React, { useState, useEffect, useContext } from 'react';
 import axios from 'axios';
 import AuthContext from '../context/AuthContext';
 import API_BASE_URL from '../config/api';
+import { formatCurrency } from '../utils/currency';
 
 const NetWorth = () => {
   const [data, setData] = useState(null);
@@ -25,11 +26,6 @@ const NetWorth = () => {
 
     fetchNetWorth();
   }, [user]);
-
-  const formatCurrency = (value) => {
-    if (value === null || value === undefined) return '$0.00';
-    return value.toLocaleString('en-US', { style: 'currency', currency: 'USD' });
-  };
 
   if (isLoading) {
     return <div className="text-text-muted">Loading Net Worth...</div>;

@@ -1,9 +1,20 @@
 const express = require('express');
 const router = express.Router();
-const { getTransactions, addTransaction, exportTransactions } = require('../controllers/transactionController');
+const {
+  getTransactions,
+  addTransaction,
+  updateTransaction,
+  deleteTransaction,
+  exportTransactions,
+  exportTransactionsPdf,
+  importStatement,
+} = require('../controllers/transactionController');
 const { protect } = require('../middlewares/authMiddleware');
 
 router.route('/').get(protect, getTransactions).post(protect, addTransaction);
-router.route('/export').get(protect, exportTransactions); // <-- Ensure this line is present
+router.route('/export').get(protect, exportTransactions);
+router.route('/export-pdf').get(protect, exportTransactionsPdf);
+router.post('/import-statement', protect, importStatement);
+router.route('/:id').put(protect, updateTransaction).delete(protect, deleteTransaction);
 
-module.exports = router; 
+module.exports = router;

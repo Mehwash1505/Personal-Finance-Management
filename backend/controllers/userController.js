@@ -1,100 +1,117 @@
-// controllers/userController.js
 
 const jwt = require('jsonwebtoken');
-const bcrypt = require('bcryptjs'); // <-- Make sure bcrypt is imported
+const bcrypt = require('bcryptjs');
 const User = require('../models/User.js');
 const speakeasy = require('speakeasy');
 const qrcode = require('qrcode');
 
-// --- Helper Function to Generate JWT ---
-const generateToken = (id) => { 
+// Generate JWT
+const generateToken = (id) => {
   return jwt.sign({ id }, process.env.JWT_SECRET, {
     expiresIn: '30d',
   });
 };
 
-// @desc    Register a new user
-// @route   POST /api/users/register
-// @access  Public
+// Register User
 const registerUser = async (req, res) => {
-  // ... (Your existing registerUser code... no changes here)
-  const { name, email, password } = req.body;
-  if (!name || !email || !password) {
-    return res.status(400).json({ message: 'Please add all fields' });
-  }
-  const userExists = await User.findOne({ email });
-  if (userExists) {
-    return res.status(400).json({ message: 'User already exists' });
-  }
-  const salt = await bcrypt.genSalt(10);
-  const hashedPassword = await bcrypt.hash(password, salt);
-  const user = await User.create({
-    name,
-    email,
-    password: hashedPassword,
-  });
-  if (user) {
-    res.status(201).json({
+  try {
+    const { name, email, password } = req.body;
+
+    if (!name || !email || !password) {
+      return res.status(400).json({ message: 'Please add all fields' });
+    }
+
+    const userExists = await User.findOne({ email });
+
+    if (userExists) {
+      return res.status(400).json({ message: 'User already exists' });
+    }
+
+    const salt = await bcrypt.genSalt(10);
+    const hashedPassword = await bcrypt.hash(password, salt);
+
+    const user = await User.create({
+      name,
+      email,
+      password: hashedPassword,
+    });
+
+    return res.status(201).json({
       _id: user.id,
       name: user.name,
       email: user.email,
       token: generateToken(user._id),
     });
-  } else {
-    res.status(400).json({ message: 'Invalid user data' });
+  } catch (error) {
+    console.error('Registration error:', error);
+    return res.status(500).json({ message: 'Registration failed' });
   }
 };
 
-// @desc    Authenticate a user (Login)
-// @route   POST /api/users/login
-// @access  Public
+// Login User
 const loginUser = async (req, res) => {
-  // ... (Your existing loginUser code... no changes here)
-  const { email, password } = req.body;
-  const user = await User.findOne({ email });
-  
-  if (user && (await bcrypt.compare(password, user.password))) {
-    
+  try {
+    const { email, password } = req.body;
+
+    if (!email || !password) {
+      return res.status(400).json({ message: 'Email and password are required' });
+    }
+
+    const user = await User.findOne({ email });
+
+    // Prevent bcrypt from receiving undefined values
+    if (!user || !user.password) {
+      return res.status(400).json({ message: 'Invalid credentials' });
+    }
+
+    const isMatch = await bcrypt.compare(password, user.password);
+
+    if (!isMatch) {
+      return res.status(400).json({ message: 'Invalid credentials' });
+    }
+
     if (user.isTwoFactorEnabled) {
-      // 2FA on hai, permanent token mat do
-      // Ek temporary token do jo sirf 5 min chalega
       const tempToken = jwt.sign(
         { id: user._id, is2FAPending: true },
         process.env.JWT_SECRET,
         { expiresIn: '5m' }
       );
-      res.json({
+
+      return res.json({
         message: 'Please verify 2FA',
         requires2FA: true,
-        tempToken: tempToken,
-      });
-    } else {
-      // 2FA on nahi hai, normal login karo
-      res.json({
-        _id: user.id,
-        name: user.name,
-        email: user.email,
-        token: generateToken(user._id),
-        notificationPreferences: user.notificationPreferences,
+        tempToken,
       });
     }
-  } else {
-    res.status(400).json({ message: 'Invalid credentials' });
+
+    return res.json({
+      _id: user.id,
+      name: user.name,
+      email: user.email,
+      token: generateToken(user._id),
+      notificationPreferences: user.notificationPreferences,
+      isTwoFactorEnabled: user.isTwoFactorEnabled,
+    });
+  } catch (error) {
+    console.error('Login error:', error);
+    return res.status(500).json({ message: 'Login failed' });
   }
 };
 
-// @desc    Update user profile (name)
-// @route   PUT /api/users/profile
-// @access  Private
+// Update User Profile
 const updateUserProfile = async (req, res) => {
-  // ... (Your existing updateUserProfile code... no changes here)
-  const user = await User.findById(req.user.id);
-  
-  if (user) {
+  try {
+    const user = await User.findById(req.user.id);
+
+    if (!user) {
+      return res.status(404).json({ message: 'User not found' });
+    }
+
     user.name = req.body.name || user.name;
 
     if (req.body.preferences) {
       user.notificationPreferences = {
+        ...user.notificationPreferences?.toObject?.(),
         sendBillAlerts: req.body.preferences.sendBillAlerts,
         sendBudgetAlerts: req.body.preferences.sendBudgetAlerts,
       };
@@ -102,62 +119,69 @@ const updateUserProfile = async (req, res) => {
 
     const updatedUser = await user.save();
 
-    res.status(200).json({
+    return res.status(200).json({
       _id: updatedUser._id,
       name: updatedUser.name,
       email: updatedUser.email,
-      token: req.headers.authorization.split(' ')[1],
+      token: req.headers.authorization?.split(' ')[1],
       notificationPreferences: updatedUser.notificationPreferences,
-      isTwoFactorEnabled: updateUserProfile.isTwoFactorEnabled,
+      isTwoFactorEnabled: updatedUser.isTwoFactorEnabled,
     });
-  } else {
-    res.status(404).json({ message: 'User not found' });
+  } catch (error) {
+    console.error('Profile update error:', error);
+    return res.status(500).json({ message: 'Profile update failed' });
   }
 };
 
-
-// --- YEH NAYA FUNCTION HAI ---
-// @desc    Change user password
-// @route   PUT /api/users/profile/change-password
-// @access  Private
+// Change Password
 const changePassword = async (req, res) => {
-  const { oldPassword, newPassword, confirmPassword } = req.body;
+  try {
+    const { oldPassword, newPassword, confirmPassword } = req.body;
 
-  // 1. Check if new passwords match
-  if (newPassword !== confirmPassword) {
-    return res.status(400).json({ message: 'New passwords do not match' });
+    if (!oldPassword || !newPassword || !confirmPassword) {
+      return res.status(400).json({ message: 'Please fill all password fields' });
+    }
+
+    if (newPassword !== confirmPassword) {
+      return res.status(400).json({ message: 'New passwords do not match' });
+    }
+
+    if (newPassword.length < 8) {
+      return res.status(400).json({ message: 'New password must be at least 8 characters' });
+    }
+
+    const user = await User.findById(req.user.id);
+
+    if (!user || !user.password) {
+      return res.status(404).json({ message: 'User not found or password unavailable' });
+    }
+
+    const isMatch = await bcrypt.compare(oldPassword, user.password);
+
+    if (!isMatch) {
+      return res.status(400).json({ message: 'Incorrect old password' });
+    }
+
+    const salt = await bcrypt.genSalt(10);
+    user.password = await bcrypt.hash(newPassword, salt);
+
+    await user.save();
+
+    return res.status(200).json({ message: 'Password changed successfully' });
+  } catch (error) {
+    console.error('Change password error:', error);
+    return res.status(500).json({ message: 'Password change failed' });
   }
-
-  // 2. Get user from DB
-  const user = await User.findById(req.user.id);
-  if (!user) {
-    return res.status(404).json({ message: 'User not found' });
-  }
-
-  // 3. Compare old password
-  const isMatch = await bcrypt.compare(oldPassword, user.password);
-  if (!isMatch) {
-    return res.status(400).json({ message: 'Incorrect old password' });
-  }
-
-  // 4. Hash and save new password
-  const salt = await bcrypt.genSalt(10);
-  user.password = await bcrypt.hash(newPassword, salt);
-  await user.save();
-
-  res.status(200).json({ message: 'Password changed successfully' });
 };
-// --- END OF NEW FUNCTION ---
 
-// --- YEH SAARA NAYA CODE HAI ---
-
-// @desc    Generate a new 2FA secret for the user
-// @route   POST /api/users/2fa/generate
-// @access  Private
+// Generate 2FA Secret
 const generate2FASecret = async (req, res) => {
   try {
     const user = await User.findById(req.user.id);
-    if (!user) return res.status(404).json({ message: 'User not found' });
+
+    if (!user) {
+      return res.status(404).json({ message: 'User not found' });
+    }
 
     const secret = speakeasy.generateSecret({
       name: `PFM Dashboard (${user.email})`,
@@ -167,128 +191,142 @@ const generate2FASecret = async (req, res) => {
       base32: secret.base32,
       otpauth_url: secret.otpauth_url,
     };
+
     await user.save();
 
-    qrcode.toDataURL(secret.otpauth_url, (err, data_url) => {
-      if (err) {
-        throw new Error('Could not generate QR code');
-      }
-      res.json({
-        qrCodeUrl: data_url,
-      });
-    });
+    const qrCodeUrl = await qrcode.toDataURL(secret.otpauth_url);
+
+    return res.json({ qrCodeUrl });
   } catch (error) {
-    console.error(error);
-    res.status(500).json({ message: 'Error generating 2FA secret' });
+    console.error('2FA generation error:', error);
+    return res.status(500).json({ message: 'Error generating 2FA secret' });
   }
 };
 
-// @desc    Verify 2FA token and enable 2FA
-// @route   POST /api/users/2fa/verify
-// @access  Private
+// Verify 2FA and Enable It
 const verify2FA = async (req, res) => {
-  const { token } = req.body;
-
   try {
+    const { token } = req.body;
+
+    if (!token) {
+      return res.status(400).json({ message: '2FA token is required' });
+    }
+
     const user = await User.findById(req.user.id);
-    if (!user) return res.status(404).json({ message: 'User not found' });
+
+    if (!user) {
+      return res.status(404).json({ message: 'User not found' });
+    }
+
+    if (!user.twoFactorSecret?.base32) {
+      return res.status(400).json({ message: 'Generate a 2FA secret first' });
+    }
 
     const isVerified = speakeasy.totp.verify({
       secret: user.twoFactorSecret.base32,
       encoding: 'base32',
-      token: token,
+      token,
+      window: 1,
     });
 
-    if (isVerified) {
-      user.isTwoFactorEnabled = true; // Ab 2FA permanent ON
-      await user.save();
-
-      const updatedUser = await User.findById(req.user.id);
-      res.status(200).json({
-         message: '2FA enabled successfully!' ,
-         user: {
-          _id: updatedUser._id,
-          name: updatedUser.name,
-          email: updatedUser.email,
-          token: req.headers.authorization.split(' ')[1],
-          notificationPreferences: updatedUser.notificationPreferences,
-          isTwoFactorEnabled: updatedUser.isTwoFactorEnabled,
-        }
-      });
-    } else {
-      res.status(400).json({ message: 'Invalid 2FA token. Please try again.' });
+    if (!isVerified) {
+      return res.status(400).json({ message: 'Invalid 2FA token. Please try again.' });
     }
+
+    user.isTwoFactorEnabled = true;
+    await user.save();
+
+    return res.status(200).json({
+      message: '2FA enabled successfully!',
+      user: {
+        _id: user._id,
+        name: user.name,
+        email: user.email,
+        token: req.headers.authorization?.split(' ')[1],
+        notificationPreferences: user.notificationPreferences,
+        isTwoFactorEnabled: user.isTwoFactorEnabled,
+      },
+    });
   } catch (error) {
-    console.error(error);
-    res.status(500).json({ message: 'Error verifying 2FA' });
+    console.error('2FA verification error:', error);
+    return res.status(500).json({ message: 'Error verifying 2FA' });
   }
 };
 
-// @desc    Disable 2FA
-// @route   POST /api/users/2fa/disable
-// @access  Private
+// Disable 2FA
 const disable2FA = async (req, res) => {
   try {
     const user = await User.findById(req.user.id);
+
+    if (!user) {
+      return res.status(404).json({ message: 'User not found' });
+    }
+
     user.isTwoFactorEnabled = false;
-    user.twoFactorSecret = undefined; // Secret ko delete kardo
+    user.twoFactorSecret = undefined;
+
     await user.save();
 
-    const updatedUser = await User.findById(req.user.id);
-    res.status(200).json({ 
+    return res.status(200).json({
       message: '2FA disabled successfully.',
       user: {
-         _id: updatedUser._id,
-         name: updatedUser.name,
-         email: updatedUser.email,
-         token: req.headers.authorization.split(' ')[1],
-         notificationPreferences: updatedUser.notificationPreferences,
-         isTwoFactorEnabled: updatedUser.isTwoFactorEnabled,
-      }
+        _id: user._id,
+        name: user.name,
+        email: user.email,
+        token: req.headers.authorization?.split(' ')[1],
+        notificationPreferences: user.notificationPreferences,
+        isTwoFactorEnabled: user.isTwoFactorEnabled,
+      },
     });
   } catch (error) {
-    console.error(error);
-    res.status(500).json({ message: 'Error disabling 2FA' });
+    console.error('2FA disable error:', error);
+    return res.status(500).json({ message: 'Error disabling 2FA' });
   }
 };
 
-// @desc    Verify 2FA code after login
-// @route   POST /api/users/login/verify-2fa
-// @access  Public (but needs tempToken)
+// Verify 2FA During Login
 const verify2FALogin = async (req, res) => {
-  const { tempToken, token } = req.body; // tempToken & 6-digit token
-
   try {
+    const { tempToken, token } = req.body;
+
+    if (!tempToken || !token) {
+      return res.status(400).json({ message: 'Temporary token and 2FA code are required' });
+    }
+
     const decodedTemp = jwt.verify(tempToken, process.env.JWT_SECRET);
+
     if (!decodedTemp.is2FAPending) {
-      return res.status(401).json({ message: 'Invalid or expired token.' });
+      return res.status(401).json({ message: 'Invalid or expired token' });
     }
 
     const user = await User.findById(decodedTemp.id);
-    if (!user || !user.isTwoFactorEnabled) {
-      return res.status(401).json({ message: 'User not found or 2FA not enabled.' });
+
+    if (!user || !user.isTwoFactorEnabled || !user.twoFactorSecret?.base32) {
+      return res.status(401).json({ message: 'User not found or 2FA not enabled' });
     }
 
     const isVerified = speakeasy.totp.verify({
       secret: user.twoFactorSecret.base32,
       encoding: 'base32',
-      token: token,
+      token,
+      window: 1,
     });
 
-    if (isVerified) {
-      res.json({
-        _id: user.id,
-        name: user.name,
-        email: user.email,
-        token: generateToken(user._id),
-        notificationPreferences: user.notificationPreferences,
-        isTwoFactorEnabled: user.isTwoFactorEnabled,
-      });
-    } else {
-      res.status(400).json({ message: 'Invalid 2FA token.' });
+    if (!isVerified) {
+      return res.status(400).json({ message: 'Invalid 2FA token' });
     }
+
+    return res.json({
+      _id: user.id,
+      name: user.name,
+      email: user.email,
+      token: generateToken(user._id),
+      notificationPreferences: user.notificationPreferences,
+      isTwoFactorEnabled: user.isTwoFactorEnabled,
+    });
   } catch (error) {
-    res.status(401).json({ message: 'Invalid or expired token.' });
+    console.error('2FA login verification error:', error);
+    return res.status(401).json({ message: 'Invalid or expired token' });
   }
 };
 
@@ -296,7 +334,7 @@ module.exports = {
   registerUser,
   loginUser,
   updateUserProfile,
-  changePassword, // <-- New function added
+  changePassword,
   generate2FASecret,
   verify2FA,
   disable2FA,

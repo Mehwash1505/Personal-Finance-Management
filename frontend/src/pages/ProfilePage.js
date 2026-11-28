@@ -5,6 +5,7 @@ import AuthContext from '../context/AuthContext';
 import toast from 'react-hot-toast'; // Import toast
 import API_BASE_URL from '../config/api'; // Import API_BASE_URL
 import Message from '../components/Message'; // Import Message for errors
+import AccountAggregatorCard from '../components/AccountAggregatorCard';
 
 const ProfilePage = () => {
   const { user, login } = useContext(AuthContext);
@@ -347,6 +348,9 @@ const ProfilePage = () => {
             )}
           </div>
         </div>
+      </div>
+      <div className="max-w-lg mx-auto mt-8">
+        <AccountAggregatorCard />
       </div>
     </motion.div>
   );

@@ -38,7 +38,7 @@ const BudgetForm = ({ onBudgetSet }) => {
         </select>
       </div>
       <div>
-        <label className="block text-sm font-medium text-text-muted mb-1">Limit ($)</label>
+        <label className="block text-sm font-medium text-text-muted mb-1">Limit (₹)</label>
         <input type="number" value={limit} onChange={(e) => setLimit(e.target.value)} placeholder="e.g., 500" className="w-full p-2 bg-background border border-border text-text-light rounded-lg focus:ring-primary focus:border-primary" required />
       </div>
       <button type="submit" className="w-full py-2 bg-secondary text-white font-semibold rounded-lg hover:bg-opacity-90 transition-colors shadow-lg shadow-green-500/20">Set Budget</button>

@@ -1,10 +1,22 @@
 // controllers/plaidController.js
-const { Configuration, PlaidApi, PlaidEnvironments, Products, CountryCode } = require('plaid');
+
+const {
+  Configuration,
+  PlaidApi,
+  PlaidEnvironments,
+  Products,
+  CountryCode,
+} = require('plaid');
+
 const User = require('../models/User.js');
 const Transaction = require('../models/Transaction.js');
+const Bill = require('../models/Bill.js');
+const { encrypt, decrypt } = require('../utils/encryption.js');
+const { buildInsights, detectRecurring } = require('../services/insightsService.js');
+const { sumActiveBalances } = require('./aaController.js');
 
 const configuration = new Configuration({
-  basePath: PlaidEnvironments.sandbox, 
+  basePath: PlaidEnvironments.sandbox,
   baseOptions: {
     headers: {
       'PLAID-CLIENT-ID': process.env.PLAID_CLIENT_ID,
@@ -15,9 +27,178 @@ const configuration = new Configuration({
 
 const plaidClient = new PlaidApi(configuration);
 
-// @desc    Create a link_token for Plaid Link initialization
-// @route   POST /api/plaid/create_link_token
-// @access  Private
+const MAX_PLAID_PAGES = 20;
+
+// --------------------------------------------------
+// SHARED HELPERS
+// --------------------------------------------------
+
+const getPlaidAccessToken = (user) => {
+  if (!user?.plaidAccessToken) {
+    return null;
+  }
+
+  try {
+    return decrypt(user.plaidAccessToken);
+  } catch (error) {
+    console.error('Unable to decrypt Plaid access token:', error.message);
+    return null;
+  }
+};
+
+const parseDateRange = ({ startDate, endDate }) => {
+  const range = {};
+
+  if (startDate) {
+    const start = new Date(startDate);
+
+    if (Number.isNaN(start.getTime())) {
+      return { invalid: 'Invalid startDate.' };
+    }
+
+    range.start = start;
+  }
+
+  if (endDate) {
+    const end = new Date(endDate);
+
+    if (Number.isNaN(end.getTime())) {
+      return { invalid: 'Invalid endDate.' };
+    }
+
+    end.setUTCHours(23, 59, 59, 999);
+    range.end = end;
+  }
+
+  return range;
+};
+
+const isWithinRange = (date, { start, end }) => {
+  if (!start && !end) {
+    return true;
+  }
+
+  const time = new Date(date).getTime();
+
+  if (Number.isNaN(time)) {
+    return false;
+  }
+
+  if (start && time < start.getTime()) return false;
+  if (end && time > end.getTime()) return false;
+
+  return true;
+};
+
+// Plaid transactions are fetched only when an account is linked.
+// If Plaid is unavailable, manual transactions can still be used.
+const getPlaidTransactions = async (user) => {
+  const accessToken = getPlaidAccessToken(user);
+
+  if (!accessToken) {
+    return [];
+  }
+
+  try {
+    const transactions = [];
+    let cursor;
+    let hasMore = true;
+    let pageCount = 0;
+
+    while (hasMore && pageCount < MAX_PLAID_PAGES) {
+      const response = await plaidClient.transactionsSync({
+        access_token: accessToken,
+        ...(cursor ? { cursor } : {}),
+      });
+
+      transactions.push(...(response.data.added || []));
+      cursor = response.data.next_cursor;
+      hasMore = response.data.has_more;
+      pageCount++;
+    }
+
+    return transactions;
+  } catch (error) {
+    console.error(
+      'Plaid transaction fetch failed:',
+      error.response?.data || error.message
+    );
+
+    return [];
+  }
+};
+
+const getCombinedTransactions = async (user, range = {}) => {
+  const [plaidTransactions, manualTransactions] = await Promise.all([
+    getPlaidTransactions(user),
+    Transaction.find({ user: user._id }).lean(),
+  ]);
+
+  const combined = [];
+
+  plaidTransactions.forEach((transaction) => {
+    const amount = Number(transaction.amount) || 0;
+
+    combined.push({
+      amount,
+      name: transaction.merchant_name || transaction.name || '',
+      type: amount < 0 ? 'income' : 'expense',
+      category:
+        transaction.personal_finance_category?.primary ||
+        transaction.category?.[0] ||
+        'UNCATEGORIZED',
+      date: transaction.date,
+      source: 'plaid',
+    });
+  });
+
+  manualTransactions.forEach((transaction) => {
+    combined.push({
+      amount: Math.abs(Number(transaction.amount) || 0),
+      name: transaction.name || '',
+      type: transaction.type?.toLowerCase(),
+      category: transaction.category || 'UNCATEGORIZED',
+      date: transaction.date || transaction.createdAt,
+      source: 'manual',
+    });
+  });
+
+  return combined.filter((transaction) =>
+    isWithinRange(transaction.date, range)
+  );
+};
+
+const normalizeCategory = (category) => {
+  return String(category || 'UNCATEGORIZED')
+    .trim()
+    .toUpperCase();
+};
+
+const buildSpendingByCategory = (transactions) => {
+  return transactions.reduce((acc, transaction) => {
+    if (transaction.type !== 'expense') {
+      return acc;
+    }
+
+    const category = normalizeCategory(transaction.category);
+
+    acc[category] =
+      (acc[category] || 0) + Math.abs(Number(transaction.amount) || 0);
+
+    return acc;
+  }, {});
+};
+
+const getCurrentSpending = async (user) => {
+  const transactions = await getCombinedTransactions(user);
+
+  return buildSpendingByCategory(transactions);
+};
+
+// --------------------------------------------------
+// CREATE PLAID LINK TOKEN
+// --------------------------------------------------
+
 const createLinkToken = async (req, res) => {
   try {
     const request = {
@@ -29,180 +210,309 @@ const createLinkToken = async (req, res) => {
       country_codes: [CountryCode.Us],
       language: 'en',
     };
+
     const response = await plaidClient.linkTokenCreate(request);
+
     res.json(response.data);
   } catch (error) {
-    console.error('ERROR in createLinkToken:', error.response ? error.response.data : error.message);
-    res.status(500).json({ message: 'Failed to create link token' });
+    console.error(
+      'ERROR in createLinkToken:',
+      error.response?.data || error.message
+    );
+
+    res.status(500).json({
+      message: 'Failed to create link token',
+    });
   }
 };
 
-// @desc    Exchange a public_token for an access_token
-// @route   POST /api/plaid/exchange_public_token
-// @access  Private
+// --------------------------------------------------
+// EXCHANGE PUBLIC TOKEN
+// --------------------------------------------------
+
 const exchangePublicToken = async (req, res) => {
   try {
     const { public_token } = req.body;
+
     const response = await plaidClient.itemPublicTokenExchange({
-      public_token: public_token,
+      public_token,
     });
 
     const accessToken = response.data.access_token;
     const itemId = response.data.item_id;
 
     await User.findByIdAndUpdate(req.user.id, {
-      plaidAccessToken: accessToken,
+      plaidAccessToken: encrypt(accessToken),
       plaidItemId: itemId,
     });
 
-    res.status(200).json({ message: 'Access token saved successfully.' });
+    res.status(200).json({
+      message: 'Access token saved successfully.',
+    });
   } catch (error) {
-    console.error('Error exchanging public token:', error.response ? error.response.data : error.message);
-    res.status(500).json({ message: 'Failed to exchange public token.' });
+    console.error(
+      'Error exchanging public token:',
+      error.response?.data || error.message
+    );
+
+    res.status(500).json({
+      message: 'Failed to exchange public token.',
+    });
   }
 };
 
-// @desc    Fetch transactions for a user
-// @route   GET /api/plaid/transactions
-// @access  Private
+// --------------------------------------------------
+// GET PLAID TRANSACTIONS
+// --------------------------------------------------
+
 const getTransactions = async (req, res) => {
   try {
     const user = await User.findById(req.user.id);
-    if (!user || !user.plaidAccessToken) {
-      return res.status(400).json({ message: 'Plaid access token not found.' });
+
+    if (!user) {
+      return res.status(404).json({
+        message: 'User not found.',
+      });
     }
 
-    const request = {
-      access_token: user.plaidAccessToken,
-    };
-    const response = await plaidClient.transactionsSync(request);
+    const accessToken = getPlaidAccessToken(user);
+
+    // Return an empty Plaid response for manual-only users.
+    if (!accessToken) {
+      return res.json({
+        added: [],
+        modified: [],
+        removed: [],
+        has_more: false,
+        next_cursor: null,
+      });
+    }
+
+    const response = await plaidClient.transactionsSync({
+      access_token: accessToken,
+    });
+
     res.json(response.data);
   } catch (error) {
-    console.error('Error fetching transactions:', error.response ? error.response.data : error.message);
-    res.status(500).json({ message: 'Failed to fetch transactions.' });
+    console.error(
+      'Error fetching transactions:',
+      error.response?.data || error.message
+    );
+
+    res.status(500).json({
+      message: 'Failed to fetch transactions.',
+    });
   }
 };
 
-// @desc    Get accounts for a user
-// @route   GET /api/plaid/accounts
-// @access  Private
+// --------------------------------------------------
+// GET ACCOUNTS
+// --------------------------------------------------
+
 const getAccounts = async (req, res) => {
   try {
     const user = await User.findById(req.user.id);
-    if (!user || !user.plaidAccessToken) {
-      return res.status(400).json({ message: 'Plaid access token not found.' });
+    const accessToken = getPlaidAccessToken(user);
+
+    if (!accessToken) {
+      return res.status(400).json({
+        message: 'Plaid access token not found.',
+      });
     }
 
-    const request = {
-      access_token: user.plaidAccessToken,
-    };
-    const response = await plaidClient.accountsGet(request);
+    const response = await plaidClient.accountsGet({
+      access_token: accessToken,
+    });
+
     res.json(response.data.accounts);
   } catch (error) {
-    console.error('Error fetching accounts:', error.response ? error.response.data : error.message);
-    res.status(500).json({ message: 'Failed to fetch accounts.' });
+    console.error(
+      'Error fetching accounts:',
+      error.response?.data || error.message
+    );
+
+    res.status(500).json({
+      message: 'Failed to fetch accounts.',
+    });
   }
 };
 
-// @desc    Get a summary of spending by category
-// @route   GET /api/plaid/summary
-// @access  Private
+// --------------------------------------------------
+// SPENDING SUMMARY: PLAID + MANUAL
+// --------------------------------------------------
+
 const getDataSummary = async (req, res) => {
   try {
     const user = await User.findById(req.user.id);
-    if (!user || !user.plaidAccessToken) {
-      return res.status(400).json({ message: 'Plaid access token not found.' });
+
+    if (!user) {
+      return res.status(404).json({
+        message: 'User not found.',
+      });
     }
 
-    const request = { access_token: user.plaidAccessToken };
-    const response = await plaidClient.transactionsSync(request);
-    const transactions = response.data.added;
+    const dateRange = parseDateRange(req.query);
 
-    const summary = transactions.reduce((acc, curr) => {
-      if (curr.amount > 0) {
-        const category = curr.personal_finance_category.primary;
-        acc[category] = (acc[category] || 0) + curr.amount;
-      }
-      return acc;
-    }, {});
+    if (dateRange.invalid) {
+      return res.status(400).json({ message: dateRange.invalid });
+    }
 
-    const chartData = Object.keys(summary).map(key => ({
-      name: key,
-      value: parseFloat(summary[key].toFixed(2)),
+    const transactions = await getCombinedTransactions(user, dateRange);
+    const summary = buildSpendingByCategory(transactions);
+
+    const chartData = Object.keys(summary).map((category) => ({
+      name: category,
+      value: parseFloat(summary[category].toFixed(2)),
     }));
 
     res.json(chartData);
   } catch (error) {
-    console.error('Error fetching summary:', error.response ? error.response.data : error.message);
-    res.status(500).json({ message: 'Failed to fetch summary.' });
+    console.error(
+      'Error fetching summary:',
+      error.response?.data || error.message
+    );
+
+    res.status(500).json({
+      message: 'Failed to fetch summary.',
+    });
   }
 };
 
-// @desc    Get monthly income vs. expense summary
-// @route   GET /api/plaid/monthly-summary
-// @access  Private
+// --------------------------------------------------
+// MONTHLY SUMMARY: PLAID + MANUAL
+// --------------------------------------------------
+
 const getMonthlySummary = async (req, res) => {
   try {
     const user = await User.findById(req.user.id);
-    if (!user || !user.plaidAccessToken) {
-      return res.status(400).json({ message: 'Plaid access token not found.' });
+
+    if (!user) {
+      return res.status(404).json({
+        message: 'User not found.',
+      });
     }
 
-    const request = { access_token: user.plaidAccessToken };
-    const response = await plaidClient.transactionsSync(request);
-    const transactions = response.data.added;
+    const dateRange = parseDateRange(req.query);
 
-    const monthlyData = transactions.reduce((acc, t) => {
-      const month = t.date.substring(0, 7); // Get "YYYY-MM"
-      if (!acc[month]) {
-        acc[month] = { income: 0, expenses: 0 };
+    if (dateRange.invalid) {
+      return res.status(400).json({ message: dateRange.invalid });
+    }
+
+    const transactions = await getCombinedTransactions(user, dateRange);
+
+    const monthlyData = transactions.reduce((acc, transaction) => {
+      if (!transaction.date) {
+        return acc;
       }
-      if (t.amount < 0) { // Inflow/Income in Plaid is a negative amount
-        acc[month].income += Math.abs(t.amount);
-      } else { // Outflow/Expense
-        acc[month].expenses += t.amount;
+
+      const transactionDate = new Date(transaction.date);
+
+      if (Number.isNaN(transactionDate.getTime())) {
+        return acc;
       }
+
+      const monthKey = [
+        transactionDate.getFullYear(),
+        String(transactionDate.getMonth() + 1).padStart(2, '0'),
+      ].join('-');
+
+      if (!acc[monthKey]) {
+        acc[monthKey] = {
+          income: 0,
+          expenses: 0,
+        };
+      }
+
+      const amount = Math.abs(Number(transaction.amount) || 0);
+
+      if (transaction.type === 'income') {
+        acc[monthKey].income += amount;
+      } else if (transaction.type === 'expense') {
+        acc[monthKey].expenses += amount;
+      }
+
       return acc;
     }, {});
 
-    const chartData = Object.keys(monthlyData).map(monthStr => {
-      const date = new Date(monthStr + '-02'); // Use day 2 to avoid timezone issues
-      return {
-        month: date.toLocaleString('default', { month: 'short', year: 'numeric' }),
-        Income: parseFloat(monthlyData[monthStr].income.toFixed(2)),
-        Expenses: parseFloat(monthlyData[monthStr].expenses.toFixed(2)),
-      };
-    }).sort((a, b) => new Date(a.month) - new Date(b.month));
+    const chartData = Object.keys(monthlyData)
+      .sort()
+      .map((monthKey) => {
+        const [year, month] = monthKey.split('-').map(Number);
+
+        const date = new Date(year, month - 1, 2);
+
+        return {
+          month: date.toLocaleString('default', {
+            month: 'short',
+            year: 'numeric',
+          }),
+          Income: parseFloat(
+            monthlyData[monthKey].income.toFixed(2)
+          ),
+          Expenses: parseFloat(
+            monthlyData[monthKey].expenses.toFixed(2)
+          ),
+        };
+      });
 
     res.json(chartData);
   } catch (error) {
-    console.error('Error fetching monthly summary:', error.response ? error.response.data : error.message);
-    res.status(500).json({ message: 'Failed to fetch monthly summary.' });
+    console.error(
+      'Error fetching monthly summary:',
+      error.response?.data || error.message
+    );
+
+    res.status(500).json({
+      message: 'Failed to fetch monthly summary.',
+    });
   }
 };
 
-// @desc    Get user's net worth
-// @route   GET /api/plaid/net-worth
-// @access  Private
+// --------------------------------------------------
+// NET WORTH
+// --------------------------------------------------
+
 const getNetWorth = async (req, res) => {
   try {
     const user = await User.findById(req.user.id);
-    if (!user || !user.plaidAccessToken) {
-      return res.status(400).json({ message: 'Plaid access token not found.' });
+
+    if (!user) {
+      return res.status(404).json({
+        message: 'User not found.',
+      });
     }
 
-    const request = { access_token: user.plaidAccessToken };
-    const response = await plaidClient.accountsGet(request);
-    const accounts = response.data.accounts;
+    const accessToken = getPlaidAccessToken(user);
+    const indianAssets = sumActiveBalances(user);
 
-    let assets = 0;
+    // Manual transactions do not contain account balances.
+    // Therefore, do not treat income minus expenses as net worth.
+    if (!accessToken) {
+      return res.json({
+        assets: parseFloat(indianAssets.toFixed(2)),
+        liabilities: 0,
+        netWorth: parseFloat(indianAssets.toFixed(2)),
+      });
+    }
+
+    const response = await plaidClient.accountsGet({
+      access_token: accessToken,
+    });
+
+    const accounts = response.data.accounts || [];
+
+    let assets = indianAssets;
     let liabilities = 0;
 
-    accounts.forEach(account => {
+    accounts.forEach((account) => {
       const type = account.type;
-      const balance = account.balances.current;
+      const balance = Number(account.balances?.current) || 0;
 
-      if (type === 'depository' || type === 'investment' || type === 'brokerage') {
+      if (
+        type === 'depository' ||
+        type === 'investment' ||
+        type === 'brokerage'
+      ) {
         assets += balance;
       } else if (type === 'credit' || type === 'loan') {
         liabilities += balance;
@@ -216,116 +526,230 @@ const getNetWorth = async (req, res) => {
       liabilities: parseFloat(liabilities.toFixed(2)),
       netWorth: parseFloat(netWorth.toFixed(2)),
     });
-
   } catch (error) {
-    console.error('Error fetching net worth:', error);
-    res.status(500).json({ message: 'Failed to fetch net worth.' });
+    console.error(
+      'Error fetching net worth:',
+      error.response?.data || error.message
+    );
+
+    res.status(500).json({
+      message: 'Failed to fetch net worth.',
+    });
   }
 };
 
-// @desc    Get investment holdings for a user
-// @route   GET /api/plaid/investments
-// @access  Private
+// --------------------------------------------------
+// INVESTMENTS
+// --------------------------------------------------
+
 const getInvestments = async (req, res) => {
   try {
     const user = await User.findById(req.user.id);
-    if (!user || !user.plaidAccessToken) {
-      return res.status(400).json({ message: 'Plaid access token not found.' });
+    const accessToken = getPlaidAccessToken(user);
+
+    if (!accessToken) {
+      return res.status(400).json({
+        message: 'Plaid access token not found.',
+      });
     }
 
-    const request = { access_token: user.plaidAccessToken };
-    const response = await plaidClient.investmentsHoldingsGet(request);
+    const response = await plaidClient.investmentsHoldingsGet({
+      access_token: accessToken,
+    });
+
     res.json(response.data);
   } catch (error) {
-    console.error('Error fetching investments:', error);
-    res.status(500).json({ message: 'Failed to fetch investments.' });
-  }
-};
+    console.error(
+      'Error fetching investments:',
+      error.response?.data || error.message
+    );
 
-// Helper function (isko notificationService.js se copy kar lo ya yahan rakho)
-const getCurrentSpending = async (user) => {
-  let allTransactions = [];
-  if (user.plaidAccessToken) {
-    const plaidRequest = { access_token: user.plaidAccessToken };
-    const plaidResponse = await plaidClient.transactionsSync(plaidRequest);
-
-    plaidResponse.data.added.forEach(t => {
-      if (t.amount > 0) allTransactions.push({ category: t.personal_finance_category.primary, amount: t.amount });
+    res.status(500).json({
+      message: 'Failed to fetch investments.',
     });
   }
-  const manualTransactions = await Transaction.find({ user: user._id, type: 'expense' });
-  manualTransactions.forEach(t => allTransactions.push({ category: t.category, amount: t.amount }));
-
-  const summary = allTransactions.reduce((acc, curr) => {
-    const category = curr.category || 'UNCATEGORIZED';
-    acc[category] = (acc[category] || 0) + curr.amount;
-    return acc;
-  }, {});
-
-  return summary;
 };
 
-// @desc    Calculate Financial Health Score
-// @route   GET /api/plaid/health-score
-// @access  Private
+// --------------------------------------------------
+// FINANCIAL HEALTH SCORE
+// --------------------------------------------------
+
 const getHealthScore = async (req, res) => {
   try {
     const user = await User.findById(req.user.id);
-    if (!user || !user.plaidAccessToken) {
-      return res.status(400).json({ message: 'Plaid access token not found.' });
+
+    if (!user) {
+      return res.status(404).json({
+        message: 'User not found.',
+      });
     }
-    const accountsResponse = await plaidClient.accountsGet({ access_token: user.plaidAccessToken });
-    const creditAccounts = accountsResponse.data.accounts.filter(acc => acc.type === 'credit');
-    let totalCreditLimit = 0;
-    let totalCreditUsage = 0;
-    creditAccounts.forEach(acc => {
-      if (acc.balances.limit) { 
-        totalCreditLimit += acc.balances.limit;
-        totalCreditUsage += acc.balances.current;
+
+    const dateRange = parseDateRange(req.query);
+
+    if (dateRange.invalid) {
+      return res.status(400).json({ message: dateRange.invalid });
+    }
+
+    // Credit score component is available only when Plaid is linked.
+    let creditScore = 0;
+    const accessToken = getPlaidAccessToken(user);
+
+    if (accessToken) {
+      try {
+        const accountsResponse = await plaidClient.accountsGet({
+          access_token: accessToken,
+        });
+
+        const creditAccounts = (
+          accountsResponse.data.accounts || []
+        ).filter((account) => account.type === 'credit');
+
+        let totalCreditLimit = 0;
+        let totalCreditUsage = 0;
+
+        creditAccounts.forEach((account) => {
+          const limit = Number(account.balances?.limit) || 0;
+          const current = Number(account.balances?.current) || 0;
+
+          if (limit > 0) {
+            totalCreditLimit += limit;
+            totalCreditUsage += current;
+          }
+        });
+
+        // Preserve the existing scoring approach.
+        creditScore = 30;
+
+        if (totalCreditLimit > 0) {
+          const utilization = totalCreditUsage / totalCreditLimit;
+
+          if (utilization > 0.3) creditScore = 15;
+          if (utilization > 0.7) creditScore = 5;
+        }
+      } catch (error) {
+        console.error(
+          'Unable to fetch credit accounts for health score:',
+          error.response?.data || error.message
+        );
       }
-    });
-    let creditScore = 30;
-    if (totalCreditLimit > 0) {
-      const utilization = (totalCreditUsage / totalCreditLimit);
-      if (utilization > 0.3) creditScore = 15;
-      if (utilization > 0.7) creditScore = 5;
     }
-    const plaidRequest = { access_token: user.plaidAccessToken };
-    const plaidResponse = await plaidClient.transactionsSync(plaidRequest);
-    const transactions = plaidResponse.data.added;
+
+    // Use the same combined transactions for savings and budget scores.
+    const transactions = await getCombinedTransactions(user, dateRange);
+
     let totalIncome = 0;
     let totalExpenses = 0;
-    transactions.forEach(t => {
-      if (t.amount < 0) totalIncome += Math.abs(t.amount); 
-      if (t.amount > 0) totalExpenses += t.amount;
+
+    transactions.forEach((transaction) => {
+      const amount = Math.abs(Number(transaction.amount) || 0);
+
+      if (transaction.type === 'income') {
+        totalIncome += amount;
+      } else if (transaction.type === 'expense') {
+        totalExpenses += amount;
+      }
     });
+
     let savingsScore = 0;
+
     if (totalIncome > 0) {
-        const savingsRate = (totalIncome - totalExpenses) / totalIncome;
-        if (savingsRate > 0.2) savingsScore = 30; 
-        else if (savingsRate > 0) savingsScore = 15; 
+      const savingsRate =
+        (totalIncome - totalExpenses) / totalIncome;
+
+      if (savingsRate > 0.2) {
+        savingsScore = 30;
+      } else if (savingsRate > 0) {
+        savingsScore = 15;
+      }
     }
-    const spending = await getCurrentSpending(user); 
+
+    const spending = buildSpendingByCategory(transactions);
+
     let budgetScore = 0;
+
     if (user.budgets && user.budgets.length > 0) {
       let budgetsMet = 0;
-      user.budgets.forEach(budget => {
-        const spent = spending[budget.category] || 0;
-        if (spent <= budget.limit) {
+
+      user.budgets.forEach((budget) => {
+        const category = normalizeCategory(budget.category);
+        const spent = spending[category] || 0;
+        const limit = Number(budget.limit) || 0;
+
+        if (spent <= limit) {
           budgetsMet++;
         }
       });
-      budgetScore = (budgetsMet / user.budgets.length) * 40;
+
+      budgetScore =
+        (budgetsMet / user.budgets.length) * 40;
     } else {
-      budgetScore = 10; 
+      budgetScore = 10;
     }
-    const finalScore = Math.round(creditScore + savingsScore + budgetScore);
-    res.json({ score: finalScore, creditScore, savingsScore, budgetScore });
+
+    const finalScore = Math.round(
+      creditScore + savingsScore + budgetScore
+    );
+
+    res.json({
+      score: finalScore,
+      creditScore,
+      savingsScore,
+      budgetScore,
+    });
   } catch (error) {
-    console.error('Error calculating health score:', error.response ? error.response.data : error.message);
-    res.status(500).json({ message: 'Failed to calculate score.' });
+    console.error(
+      'Error calculating health score:',
+      error.response?.data || error.message
+    );
+
+    res.status(500).json({
+      message: 'Failed to calculate score.',
+    });
   }
 };
+
+// --------------------------------------------------
+// RULE-BASED INSIGHTS
+// --------------------------------------------------
+
+const getInsights = async (req, res) => {
+  try {
+    const user = await User.findById(req.user.id);
+
+    if (!user) {
+      return res.status(404).json({
+        message: 'User not found.',
+      });
+    }
+
+    const [transactions, bills] = await Promise.all([
+      getCombinedTransactions(user),
+      Bill.find({ user: user._id }).lean(),
+    ]);
+
+    const insights = buildInsights({
+      transactions,
+      budgets: user.budgets || [],
+      bills,
+      now: new Date(),
+    });
+
+    res.json({ insights, recurring: detectRecurring(transactions) });
+  } catch (error) {
+    console.error(
+      'Error generating insights:',
+      error.response?.data || error.message
+    );
+
+    res.status(500).json({
+      message: 'Failed to generate insights.',
+    });
+  }
+};
+
+// --------------------------------------------------
+// EXPORTS
+// --------------------------------------------------
 
 module.exports = {
   createLinkToken,
@@ -333,8 +757,11 @@ module.exports = {
   getTransactions,
   getAccounts,
   getDataSummary,
-  getMonthlySummary, //Add this to your exports
+  getMonthlySummary,
   getNetWorth,
   getInvestments,
   getHealthScore,
+  getInsights,
+  getCombinedTransactions,
+  getCurrentSpending,
 };

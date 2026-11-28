@@ -22,3 +22,7 @@ yarn-error.log*
 .DS_Store
 Thumbs.debug
 .vscode/
+
+frontend/.env
+pfm-zip.zip
+node_modules/

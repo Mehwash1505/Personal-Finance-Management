@@ -32,6 +32,7 @@ const Navbar = () => {
               </li>
 
               <li><Link to="/dashboard" className="text-text-muted hover:text-primary font-medium transition-colors">Dashboard</Link></li>
+              <li><Link to="/transactions" className="text-text-muted hover:text-primary font-medium transition-colors">Transactions</Link></li>
               <li><Link to="/dashboard/goals" className="text-text-muted hover:text-primary font-medium transition-colors">Goals</Link></li>
               <li><Link to="/investments" className="text-text-muted hover:text-primary font-medium transition-colors">Investments</Link></li>
               <li><Link to="/bills" className="text-text-muted hover:text-primary font-medium transition-colors">Bills</Link></li>
@@ -85,6 +86,7 @@ const Navbar = () => {
             {user ? (
               <>
                 <li><Link to="/dashboard" onClick={closeMenu} className="text-2xl text-text-light hover:text-primary">Dashboard</Link></li>
+                <li><Link to="/transactions" onClick={closeMenu} className="text-2xl text-text-light hover:text-primary">Transactions</Link></li>
                 <li><Link to="/goals" onClick={closeMenu} className="text-2xl text-text-light hover:text-primary">Goals</Link></li>
                 <li><Link to="/investments" onClick={closeMenu} className="text-2xl text-text-light hover:text-primary">Investments</Link></li>
                 <li><Link to="/bills" onClick={closeMenu} className="text-2xl text-text-light hover:text-primary">Bills</Link></li>
