@@ -137,12 +137,37 @@ const askAiAdvisor = async (req, res) => {
 
     console.log('Calling Gemini AI...');
 
-    const result = await genAI.models.generateContent({
-      model: "gemini-3.8-flash",
-      contents: fullPrompt
-    });
+    let result;
 
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      try {
+        result = await genAI.models.generateContent({
+          model: "gemini-3.8-flash",
+          contents: fullPrompt
+        });
+      
+        break;
+      
+      } catch (error) {
+        const isTemporary =
+          error.status === 503 ||
+          error.message?.includes('"code":503') ||
+          error.message?.includes('UNAVAILABLE');
+      
+        if (!isTemporary || attempt === 3) {
+          throw error;
+        }
+      
+        console.log(`Gemini busy. Retrying attempt ${attempt + 1}...`);
+      
+        await new Promise(resolve =>
+          setTimeout(resolve, attempt * 2000)
+        );
+      }
+    }
+    
     const aiText = result.text;
+
 
     console.log('AI response generated successfully');
     console.log('Response length:', aiText.length, 'characters');
