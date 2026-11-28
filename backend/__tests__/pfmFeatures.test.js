@@ -109,7 +109,7 @@ describe('buildInsights rules', () => {
       expect.objectContaining({ type: 'warning', category: 'spending', message: expect.stringContaining('up 50%') })
     );
     expect(insights).toContainEqual(
-      expect.objectContaining({ type: 'info', category: 'spending', message: expect.stringContaining('FOOD at 600.00') })
+      expect.objectContaining({ type: 'info', category: 'spending', message: expect.stringContaining('FOOD at ₹600.00') })
     );
   });
 
@@ -144,7 +144,7 @@ describe('buildInsights rules', () => {
     const budgetWarnings = insights.filter((i) => i.category === 'budget');
 
     expect(budgetWarnings).toHaveLength(1);
-    expect(budgetWarnings[0].message).toBe('You have exceeded your FOOD budget by 300.00.');
+    expect(budgetWarnings[0].message).toBe('You have exceeded your FOOD budget by ₹300.00.');
   });
 
   it('only surfaces bills due within the next five days', () => {
@@ -161,7 +161,7 @@ describe('buildInsights rules', () => {
     });
     const billMessages = insights.filter((i) => i.category === 'bills').map((i) => i.message);
 
-    expect(billMessages).toEqual(['Internet of 60 is due in 2 day(s).', 'Phone of 40 is due today.']);
+    expect(billMessages).toEqual(['Internet of ₹60.00 is due in 2 day(s).', 'Phone of ₹40.00 is due today.']);
   });
 });
 

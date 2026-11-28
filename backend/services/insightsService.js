@@ -4,6 +4,9 @@ const HIGH_SAVINGS_RATE = 0.2;
 const BILL_WINDOW_DAYS = 5;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+const formatINR = (value) =>
+  new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(Number(value) || 0);
+
 const normalizeCategory = (category) =>
   String(category || 'UNCATEGORIZED').trim().toUpperCase();
 
@@ -67,8 +70,9 @@ const buildInsights = ({ transactions, budgets, bills, now }) => {
   if (topCategory) {
     insights.push({
       type: 'info',
+      title: 'Top Spending Category',
       category: 'spending',
-      message: `Your biggest spending category this month is ${topCategory[0]} at ${topCategory[1].toFixed(2)}.`,
+      message: `Your biggest spending category this month is ${topCategory[0]} at ${formatINR(topCategory[1])}.`,
     });
   }
 
@@ -78,6 +82,7 @@ const buildInsights = ({ transactions, budgets, bills, now }) => {
     if (change > SPIKE_THRESHOLD) {
       insights.push({
         type: 'warning',
+        title: 'Spending Alert',
         category: 'spending',
         message: `Spending is up ${Math.round(change * 100)}% compared with last month.`,
       });
@@ -91,12 +96,14 @@ const buildInsights = ({ transactions, budgets, bills, now }) => {
     if (savingsRate < LOW_SAVINGS_RATE) {
       insights.push({
         type: 'warning',
+        title: 'Savings Alert',
         category: 'savings',
         message: `Your savings rate this month is ${percent}%, below the ${LOW_SAVINGS_RATE * 100}% target.`,
       });
     } else if (savingsRate > HIGH_SAVINGS_RATE) {
       insights.push({
         type: 'success',
+        title: 'Savings Milestone',
         category: 'savings',
         message: `You are saving ${percent}% of your income this month. Great work.`,
       });
@@ -111,8 +118,9 @@ const buildInsights = ({ transactions, budgets, bills, now }) => {
     if (limit > 0 && spent > limit) {
       insights.push({
         type: 'warning',
+        title: 'Budget Warning',
         category: 'budget',
-        message: `You have exceeded your ${category} budget by ${(spent - limit).toFixed(2)}.`,
+        message: `You have exceeded your ${category} budget by ${formatINR(spent - limit)}.`,
       });
     }
   });
@@ -132,8 +140,9 @@ const buildInsights = ({ transactions, budgets, bills, now }) => {
 
     insights.push({
       type: 'warning',
+      title: 'Bill Reminder',
       category: 'bills',
-      message: `${bill.name} of ${bill.amount} is due ${when}.`,
+      message: `${bill.name} of ${formatINR(bill.amount)} is due ${when}.`,
     });
   });
 

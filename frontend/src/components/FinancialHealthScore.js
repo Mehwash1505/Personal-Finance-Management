@@ -4,6 +4,19 @@ import AuthContext from '../context/AuthContext';
 import API_BASE_URL from '../config/api';
 import { motion } from 'framer-motion';
 
+const RING_RADIUS = 52;
+const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
+
+const getTone = (score) => {
+  if (score > 80) {
+    return { stroke: '#10B981', text: 'text-secondary', badge: 'bg-secondary/10 text-secondary border-secondary/30', label: 'Excellent' };
+  }
+  if (score > 50) {
+    return { stroke: '#FACC15', text: 'text-yellow-400', badge: 'bg-yellow-400/10 text-yellow-400 border-yellow-400/30', label: 'Good' };
+  }
+  return { stroke: '#EF4444', text: 'text-danger', badge: 'bg-danger/10 text-danger border-danger/30', label: 'Needs attention' };
+};
+
 const FinancialHealthScore = () => {
   const [score, setScore] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -25,32 +38,50 @@ const FinancialHealthScore = () => {
     fetchScore();
   }, [user]);
 
-  const getScoreColor = () => {
-    if (score > 80) return 'text-secondary'; // Green
-    if (score > 50) return 'text-yellow-400'; // Yellow
-    return 'text-danger'; // Red
-  };
-
-  const getScoreMessage = () => {
-    if (score > 80) return 'Excellent!';
-    if (score > 50) return 'Good, but room to improve.';
-    return 'Needs attention.';
-  };
-
   if (isLoading) return <div className="text-center text-text-muted">Calculating score...</div>;
   if (!score) return <div className="text-center text-text-muted">Link an account to see your score.</div>;
 
+  const clamped = Math.min(Math.max(Number(score) || 0, 0), 100);
+  const tone = getTone(clamped);
+  const dashOffset = RING_CIRCUMFERENCE * (1 - clamped / 100);
+
   return (
-    <div className="text-center">
+    <div className="flex flex-col items-center text-center">
       <h3 className="text-lg font-semibold text-text-light mb-4">Financial Health Score</h3>
-      <motion.div
-        initial={{ scale: 0.5, opacity: 0 }}
-        animate={{ scale: 1, opacity: 1 }}
-        transition={{ type: 'spring', stiffness: 260, damping: 20 }}
-      >
-        <div className={`text-6xl font-extrabold ${getScoreColor()}`}>{score}</div>
-        <p className="text-text-muted font-medium mt-2">{getScoreMessage()}</p>
-      </motion.div>
+
+      <div className="relative h-40 w-40">
+        <svg viewBox="0 0 120 120" className="h-full w-full -rotate-90">
+          <circle cx="60" cy="60" r={RING_RADIUS} fill="none" strokeWidth="10" className="stroke-slate-800" />
+          <motion.circle
+            cx="60"
+            cy="60"
+            r={RING_RADIUS}
+            fill="none"
+            strokeWidth="10"
+            strokeLinecap="round"
+            stroke={tone.stroke}
+            strokeDasharray={RING_CIRCUMFERENCE}
+            initial={{ strokeDashoffset: RING_CIRCUMFERENCE }}
+            animate={{ strokeDashoffset: dashOffset }}
+            transition={{ duration: 1, ease: 'easeOut' }}
+          />
+        </svg>
+        <div className="absolute inset-0 flex flex-col items-center justify-center">
+          <motion.span
+            initial={{ opacity: 0, scale: 0.8 }}
+            animate={{ opacity: 1, scale: 1 }}
+            transition={{ type: 'spring', stiffness: 260, damping: 20 }}
+            className={`text-4xl font-extrabold ${tone.text}`}
+          >
+            {score}
+          </motion.span>
+          <span className="text-xs text-text-muted">out of 100</span>
+        </div>
+      </div>
+
+      <span className={`mt-4 inline-block rounded-full border px-3 py-1 text-xs font-semibold ${tone.badge}`}>
+        {tone.label}
+      </span>
     </div>
   );
 };

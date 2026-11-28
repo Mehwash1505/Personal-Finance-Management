@@ -6,8 +6,8 @@ const { getCurrentSpending } = require('./plaidController');
 
 const GEMINI_MODELS = ['gemini-3.8-flash', 'gemini-2.5-flash'];
 const MAX_ATTEMPTS = 3;
+const FALLBACK_NOTICE = 'The AI advisor is unavailable right now. Here is a summary based on your financial data.';
 
-// Gemini configuration
 let genAI;
 
 if (process.env.GEMINI_API_KEY) {
@@ -23,12 +23,15 @@ if (process.env.GEMINI_API_KEY) {
   console.error('GEMINI_API_KEY is not configured');
 }
 
+const upstreamStatus = (error) => Number(error.status || error.code);
+
 const isModelNotFound = (error) =>
-  Number(error.status || error.code) === 404 ||
-  error.message?.includes('NOT_FOUND');
+  upstreamStatus(error) === 404 ||
+  error.message?.includes('NOT_FOUND') ||
+  (upstreamStatus(error) === 400 && /model/i.test(error.message || ''));
 
 const isTemporaryError = (error) => {
-  const status = Number(error.status || error.code);
+  const status = upstreamStatus(error);
 
   return (
     [429, 500, 502, 503, 504].includes(status) ||
@@ -36,6 +39,11 @@ const isTemporaryError = (error) => {
     error.message?.includes('overloaded')
   );
 };
+
+// Upstream 400/401/403 usually means a bad API key, unsupported region, or invalid model.
+const shouldUseFallback = (error) =>
+  [400, 401, 403, 404].includes(upstreamStatus(error)) ||
+  /API_KEY|api key|PERMISSION_DENIED|NOT_FOUND/i.test(error.message || '');
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -50,7 +58,7 @@ const generateContent = async (contents) => {
         lastError = error;
 
         if (isModelNotFound(error)) {
-          console.warn(`Gemini model ${model} not found. Trying fallback model.`);
+          console.warn(`Gemini model ${model} not found or rejected. Trying fallback model.`);
           break;
         }
 
@@ -70,60 +78,71 @@ const generateContent = async (contents) => {
   throw lastError || new Error('Gemini returned no response');
 };
 
-// Ask AI Financial Advisor
-// POST /api/ai/ask
-// Private
-const askAiAdvisor = async (req, res) => {
-  const { userPrompt } = req.body;
+const formatINR = (value) =>
+  new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(Number(value) || 0);
 
-  if (!userPrompt || typeof userPrompt !== 'string' || !userPrompt.trim()) {
-    return res.status(400).json({
-      message: 'Please ask a question.',
-    });
-  }
+const buildFallbackSummary = (profile) => {
+  const spendingByCategory = profile.spendingByCategory || {};
+  const spending = Object.entries(spendingByCategory).sort((a, b) => b[1] - a[1]);
+  const totalSpent = spending.reduce((total, [, amount]) => total + amount, 0);
+  const lines = [];
 
-  if (userPrompt.length > 2000) {
-    return res.status(400).json({
-      message: 'Question is too long. Please keep it under 2000 characters.',
-    });
-  }
-
-  if (!process.env.GEMINI_API_KEY || !genAI) {
-    return res.status(503).json({
-      message: 'AI service is currently unavailable. Please try again later.',
-    });
-  }
-
-  try {
-    console.log('AI advisor request started:', new Date().toISOString());
-
-    // Fetch user profile
-    const user = await User.findById(req.user.id).select(
-      'name budgets plaidAccessToken'
+  if (spending.length === 0) {
+    lines.push('No expense transactions are recorded yet, so there is no spending pattern to analyse.');
+  } else {
+    const [topCategory, topAmount] = spending[0];
+    const share = Math.round((topAmount / totalSpent) * 100);
+    lines.push(
+      `Your total tracked spending is ${formatINR(totalSpent)}. ${topCategory} is your largest category at ${formatINR(topAmount)} (${share}%).`
     );
+  }
 
-    if (!user) {
-      return res.status(404).json({
-        message: 'User not found',
-      });
-    }
+  const budgets = profile.budgets || [];
+  const overBudget = budgets.filter((budget) => {
+    const spent = spendingByCategory[String(budget.category).toUpperCase()] || 0;
+    return budget.limit > 0 && spent > budget.limit;
+  });
 
-    // Fetch financial data in parallel
-    const [goals, bills, spendingSummary] = await Promise.all([
-      Goal.find({ user: user._id }),
-      Bill.find({ user: user._id }),
-      getCurrentSpending(user),
-    ]);
+  if (overBudget.length > 0) {
+    const details = overBudget
+      .map((budget) => {
+        const spent = spendingByCategory[String(budget.category).toUpperCase()] || 0;
+        return `${budget.category} (${formatINR(spent)} of ${formatINR(budget.limit)})`;
+      })
+      .join(', ');
+    lines.push(`You are over budget in: ${details}. Trimming these categories first would have the biggest effect.`);
+  } else if (budgets.length > 0) {
+    lines.push('You are within all of your set budgets.');
+  }
 
-    const financialProfile = {
-      name: user.name,
-      budgets: user.budgets || [],
-      savingsGoals: goals,
-      upcomingBills: bills,
-      spendingByCategory: spendingSummary,
-    };
+  const now = Date.now();
+  const nextBill = [...(profile.upcomingBills || [])]
+    .filter((bill) => new Date(bill.dueDate).getTime() >= now - 86400000)
+    .sort((a, b) => new Date(a.dueDate) - new Date(b.dueDate))[0];
 
-    const fullPrompt = `
+  if (nextBill) {
+    lines.push(
+      `Your next bill is ${nextBill.name} of ${formatINR(nextBill.amount)}, due ${new Date(nextBill.dueDate).toLocaleDateString('en-IN')}.`
+    );
+  }
+
+  const openGoal = (profile.savingsGoals || []).find(
+    (goal) => Number(goal.targetAmount) > Number(goal.currentAmount || 0)
+  );
+
+  if (openGoal) {
+    const percent = Math.round((Number(openGoal.currentAmount || 0) / Number(openGoal.targetAmount)) * 100);
+    lines.push(
+      `Savings goal "${openGoal.name}" is ${percent}% complete (${formatINR(openGoal.currentAmount)} of ${formatINR(openGoal.targetAmount)}).`
+    );
+  }
+
+  lines.push('Ask again later for a personalised answer to your specific question.');
+
+  return lines.join('\n');
+};
+
+const buildPrompt = (userPrompt, financialProfile) => `
 You are Veritas, a professional and friendly AI financial advisor
 for a Personal Finance Management application.
 
@@ -144,39 +163,100 @@ USER FINANCIAL PROFILE:
 ${JSON.stringify(financialProfile, null, 2)}
 
 USER QUESTION:
-${userPrompt.trim()}
+${userPrompt}
 `;
 
-    const result = await generateContent(fullPrompt);
+// Ask AI Financial Advisor
+// POST /api/ai/ask
+// Private
+const askAiAdvisor = async (req, res) => {
+  const rawPrompt = req.body.userPrompt || req.body.prompt || req.body.question;
+  const userPrompt = typeof rawPrompt === 'string' ? rawPrompt.trim() : '';
 
-    const aiText = result.text;
+  if (!userPrompt) {
+    return res.status(400).json({
+      message: 'Please ask a question.',
+    });
+  }
 
-    if (!aiText || !aiText.trim()) {
+  if (userPrompt.length > 2000) {
+    return res.status(400).json({
+      message: 'Question is too long. Please keep it under 2000 characters.',
+    });
+  }
+
+  let financialProfile = null;
+
+  try {
+    console.log('AI advisor request started:', new Date().toISOString());
+
+    const user = await User.findById(req.user.id).select(
+      'name budgets plaidAccessToken'
+    );
+
+    if (!user) {
+      return res.status(404).json({
+        message: 'User not found',
+      });
+    }
+
+    const [goals, bills, spendingSummary] = await Promise.all([
+      Goal.find({ user: user._id }),
+      Bill.find({ user: user._id }),
+      getCurrentSpending(user),
+    ]);
+
+    financialProfile = {
+      name: user.name,
+      budgets: user.budgets || [],
+      savingsGoals: goals,
+      upcomingBills: bills,
+      spendingByCategory: spendingSummary,
+    };
+
+    if (!genAI) {
+      console.error('AI advisor using data summary: Gemini client is not configured.');
+      return res.status(200).json({
+        response: buildFallbackSummary(financialProfile),
+        source: 'fallback',
+        notice: FALLBACK_NOTICE,
+      });
+    }
+
+    const result = await generateContent(buildPrompt(userPrompt, financialProfile));
+    const aiText = typeof result.text === 'string' ? result.text.trim() : '';
+
+    if (!aiText) {
       throw new Error('Gemini returned an empty response');
     }
 
     console.log('AI advisor response generated successfully');
 
     return res.status(200).json({
-      response: aiText.trim(),
+      response: aiText,
+      source: 'gemini',
     });
   } catch (error) {
-    console.error('AI advisor error:', {
+    const status = upstreamStatus(error);
+
+    console.error('AI advisor upstream error:', {
+      status,
       name: error.name,
       message: error.message,
-      status: error.status,
     });
 
+    if (financialProfile && shouldUseFallback(error)) {
+      return res.status(200).json({
+        response: buildFallbackSummary(financialProfile),
+        source: 'fallback',
+        notice: FALLBACK_NOTICE,
+      });
+    }
+
     let message = 'AI is temporarily unavailable. Please try again later.';
-    const status = Number(error.status || error.code);
 
     if (status === 429 || error.message?.toLowerCase().includes('quota')) {
       message = 'AI service quota exceeded. Please try again later.';
-    } else if (
-      error.message?.toLowerCase().includes('api key') ||
-      error.message?.toLowerCase().includes('authentication')
-    ) {
-      message = 'AI service authentication failed. Please contact the administrator.';
     } else if (error.message?.includes('SAFETY')) {
       message = 'Your question could not be processed. Please rephrase it.';
     }

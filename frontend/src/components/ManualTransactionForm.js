@@ -12,7 +12,7 @@ const EMPTY_FORM = {
 };
 
 const inputClass = (error) =>
-  `w-full p-2 border rounded ${error ? 'border-danger' : ''}`;
+  `w-full bg-slate-900/90 text-slate-100 placeholder-slate-400 border rounded-lg px-3.5 py-2.5 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 ${error ? 'border-red-500' : 'border-slate-700'}`;
 
 const FieldError = ({ message }) =>
   message ? <p className="text-xs text-danger mt-1">{message}</p> : null;
@@ -85,7 +85,7 @@ const ManualTransactionForm = ({ onTransactionAdded }) => {
           <select
             value={form.category}
             onChange={updateField('category')}
-            className={`w-full p-2 bg-background border text-text-primary rounded-lg focus:ring-primary focus:border-primary ${errors.category ? 'border-danger' : 'border-border'}`}
+            className={inputClass(errors.category)}
           >
             {TRANSACTION_CATEGORIES.map((category) => (
               <option key={category} value={category}>
@@ -99,7 +99,7 @@ const ManualTransactionForm = ({ onTransactionAdded }) => {
           <select
             value={form.type}
             onChange={updateField('type')}
-            className="w-full p-2 bg-background border border-border text-text-primary rounded-lg focus:ring-primary focus:border-primary"
+            className={inputClass()}
           >
             <option value="expense">Expense</option>
             <option value="income">Income</option>

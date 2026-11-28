@@ -1,8 +1,22 @@
 import React, { useState, useContext } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, NavLink, useNavigate } from 'react-router-dom';
 import AuthContext from '../context/AuthContext';
 import { motion } from 'framer-motion';
 import { Bars3Icon, XMarkIcon } from '@heroicons/react/24/outline';
+
+const NAV_ITEMS = [
+  { to: '/dashboard', label: 'Dashboard', end: true },
+  { to: '/transactions', label: 'Transactions' },
+  { to: '/dashboard/goals', label: 'Goals' },
+  { to: '/investments', label: 'Investments' },
+  { to: '/bills', label: 'Bills' },
+  { to: '/ask-ai', label: 'Ask AI' },
+];
+
+const navLinkClass = ({ isActive }) =>
+  `font-medium transition-colors ${
+    isActive ? 'text-primary font-semibold' : 'text-slate-400 hover:text-slate-100'
+  }`;
 
 const Navbar = () => {
   const navigate = useNavigate();
@@ -14,13 +28,13 @@ const Navbar = () => {
     setIsOpen(false);
     navigate('/login');
   };
-  
+
   const closeMenu = () => setIsOpen(false);
 
   return (
     <header className="bg-surface-dark border-b border-border-dark sticky top-0 z-50">
       <nav className="container mx-auto flex justify-between items-center p-4">
-        <Link to={user ? "/dashboard" : "/"} className="text-2xl font-bold text-primary z-50">
+        <Link to={user ? '/dashboard' : '/'} className="text-2xl font-bold text-primary z-50">
           Veritas
         </Link>
 
@@ -31,17 +45,14 @@ const Navbar = () => {
                 <span className="text-text-muted">Welcome, <span className="font-semibold text-text-light">{user.name}</span></span>
               </li>
 
-              <li><Link to="/dashboard" className="text-text-muted hover:text-primary font-medium transition-colors">Dashboard</Link></li>
-              <li><Link to="/transactions" className="text-text-muted hover:text-primary font-medium transition-colors">Transactions</Link></li>
-              <li><Link to="/dashboard/goals" className="text-text-muted hover:text-primary font-medium transition-colors">Goals</Link></li>
-              <li><Link to="/investments" className="text-text-muted hover:text-primary font-medium transition-colors">Investments</Link></li>
-              <li><Link to="/bills" className="text-text-muted hover:text-primary font-medium transition-colors">Bills</Link></li>
-              <li>
-                <Link to="/ask-ai" className="text-primary-hover hover:text-primary font-semibold transition-colors">Ask AI</Link>
-              </li>
+              {NAV_ITEMS.map((item) => (
+                <li key={item.to}>
+                  <NavLink to={item.to} end={item.end} className={navLinkClass}>{item.label}</NavLink>
+                </li>
+              ))}
+
               <li>
                 <Link to="/profile" className="text-text-muted hover:text-primary font-medium transition-colors">
-                  {/* Welcome, <span className="font-semibold text-text-light">{user.name}</span> */}
                   Update Profile
                 </Link>
               </li>
@@ -77,7 +88,7 @@ const Navbar = () => {
         </div>
 
         {isOpen && (
-          <motion.ul 
+          <motion.ul
             initial={{ opacity: 0, y: -50 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -50 }}
@@ -85,14 +96,14 @@ const Navbar = () => {
           >
             {user ? (
               <>
-                <li><Link to="/dashboard" onClick={closeMenu} className="text-2xl text-text-light hover:text-primary">Dashboard</Link></li>
-                <li><Link to="/transactions" onClick={closeMenu} className="text-2xl text-text-light hover:text-primary">Transactions</Link></li>
-                <li><Link to="/goals" onClick={closeMenu} className="text-2xl text-text-light hover:text-primary">Goals</Link></li>
-                <li><Link to="/investments" onClick={closeMenu} className="text-2xl text-text-light hover:text-primary">Investments</Link></li>
-                <li><Link to="/bills" onClick={closeMenu} className="text-2xl text-text-light hover:text-primary">Bills</Link></li>
-                
-                <li><Link to="/ask-ai" onClick={closeMenu} className="text-2xl text-primary-hover hover:text-primary font-semibold">Ask AI</Link></li>
-                
+                {NAV_ITEMS.map((item) => (
+                  <li key={item.to}>
+                    <NavLink to={item.to} end={item.end} onClick={closeMenu} className={({ isActive }) => `text-2xl ${navLinkClass({ isActive })}`}>
+                      {item.label}
+                    </NavLink>
+                  </li>
+                ))}
+
                 <li><Link to="/profile" onClick={closeMenu} className="text-2xl text-text-light hover:text-primary">Profile</Link></li>
                 <li>
                   <button onClick={onLogout} className="bg-danger hover:bg-opacity-90 text-white font-bold py-3 px-6 rounded-lg text-lg">

@@ -8,6 +8,7 @@ import BudgetForm from '../components/BudgetForm';
 import BudgetStatus from '../components/BudgetStatus';
 import CategoryChart from '../components/CategoryChart';
 import FinancialHealthScore from '../components/FinancialHealthScore';
+import LinkBankAccountModal from '../components/LinkBankAccountModal';
 import ManualTransactionForm from '../components/ManualTransactionForm';
 import MonthlySummaryChart from '../components/MonthlySummaryChart';
 import NetWorth from '../components/NetWorth';
@@ -25,7 +26,7 @@ import {
   summarizeTotals,
 } from '../utils/transactions';
 
-const CARD_CLASS = 'bg-surface/80 backdrop-blur-xl border border-border p-6 rounded-xl shadow-2xl';
+const CARD_CLASS = 'bg-slate-900/80 backdrop-blur border border-slate-800 p-6 rounded-xl shadow-2xl';
 
 const pickArray = (result) =>
   result.status === 'fulfilled' && Array.isArray(result.value.data) ? result.value.data : [];
@@ -51,6 +52,7 @@ const DashboardPage = () => {
   const [linkToken, setLinkToken] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [rangeKey, setRangeKey] = useState('all');
+  const [isLinkModalOpen, setIsLinkModalOpen] = useState(false);
 
   // Fetch manual and Plaid transactions independently.
   const fetchData = useCallback(async () => {
@@ -164,9 +166,8 @@ const DashboardPage = () => {
         </h1>
 
         <button
-          onClick={() => open()}
-          disabled={!ready}
-          className="bg-primary text-white font-bold py-2 px-4 rounded-lg shadow-lg shadow-blue-500/20 hover:bg-primary-hover transition-all disabled:bg-gray-500 disabled:shadow-none"
+          onClick={() => setIsLinkModalOpen(true)}
+          className="bg-primary text-white font-bold py-2 px-4 rounded-lg shadow-lg shadow-blue-500/20 hover:bg-primary-hover transition-all"
         >
           Link a Bank Account
         </button>
@@ -271,14 +272,14 @@ const DashboardPage = () => {
                   return (
                     <li
                       key={t.id}
-                      className="flex justify-between items-center border-b border-gray-200 pb-2"
+                      className="flex justify-between items-center border-b border-slate-800 pb-2"
                     >
                       <div>
-                        <p className="font-medium text-text-primary">
+                        <p className="font-medium text-slate-100">
                           {t.name}
                         </p>
 
-                        <p className="text-sm text-text-secondary">
+                        <p className="text-sm text-slate-400">
                           {t.category}
                         </p>
 
@@ -303,7 +304,7 @@ const DashboardPage = () => {
                   );
                 })
               ) : (
-                <p className="text-text-secondary">
+                <p className="text-slate-400">
                   No transactions to display. Add a manual transaction or link your bank account.
                 </p>
               )}
@@ -335,6 +336,17 @@ const DashboardPage = () => {
 
         </div>
       </div>
+
+      <LinkBankAccountModal
+        isOpen={isLinkModalOpen}
+        onClose={() => setIsLinkModalOpen(false)}
+        onPlaidConnect={() => {
+          setIsLinkModalOpen(false);
+          open();
+        }}
+        isPlaidReady={ready}
+        onLinked={fetchData}
+      />
     </div>
   );
 };

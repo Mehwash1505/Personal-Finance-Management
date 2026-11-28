@@ -14,6 +14,7 @@ const SUPPORTED_BANKS = {
   SBI: { tail: '3190', openingBalance: 52760.25 },
   HDFC: { tail: '7712', openingBalance: 129480.9 },
   ICICI: { tail: '9034', openingBalance: 61205.7 },
+  Axis: { tail: '6248', openingBalance: 73890.15 },
 };
 
 // Recurring-style narrations for the simulated FIP feed. Day-of-month is fixed so
@@ -63,6 +64,7 @@ const createConsent = async ({ mobile, aaHandle }) => {
 };
 
 const maskAccount = (tail) => `XXXXXX${tail}`;
+const maskMobile = (mobile) => `XXXXXX${String(mobile).slice(-4)}`;
 
 const buildFeedRows = (userId, bankName, now = new Date()) => {
   const bank = SUPPORTED_BANKS[bankName];
@@ -112,6 +114,7 @@ const serializeAccount = (account) => ({
   accountMasked: account.accountMasked,
   accountType: account.accountType,
   balance: account.balance,
+  mobileMasked: account.mobileMasked,
   aaHandle: account.aaHandle,
   consentId: account.consentId,
   consentStatus: account.consentStatus,
@@ -148,7 +151,7 @@ const initiateConsent = async (req, res) => {
     const { bankName, mobile, aaHandle } = req.body;
 
     if (!Object.hasOwn(SUPPORTED_BANKS, bankName)) {
-      return res.status(400).json({ message: 'Unsupported bank. Choose Canara Bank, SBI, HDFC or ICICI.' });
+      return res.status(400).json({ message: 'Unsupported bank. Choose Canara Bank, SBI, HDFC, ICICI or Axis.' });
     }
 
     if (!MOBILE_PATTERN.test(String(mobile || ''))) {
@@ -188,7 +191,8 @@ const initiateConsent = async (req, res) => {
       accountMasked: maskAccount(SUPPORTED_BANKS[bankName].tail),
       accountType: 'SAVINGS',
       balance: 0,
-      aaHandle: handle,
+      mobileMasked: maskMobile(mobile),
+      aaHandle: handle.replace(String(mobile), maskMobile(mobile)),
       consentId: consent.consentId,
       consentStatus: 'PENDING',
     });

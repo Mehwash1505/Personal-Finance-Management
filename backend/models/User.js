@@ -53,6 +53,7 @@ const userSchema = mongoose.Schema(
         accountMasked: { type: String },
         accountType: { type: String },
         balance: { type: Number, default: 0 },
+        mobileMasked: { type: String },
         aaHandle: { type: String },
         consentId: { type: String, required: true },
         consentStatus: {

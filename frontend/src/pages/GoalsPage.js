@@ -39,7 +39,7 @@ const GoalItem = ({ goal, onUpdate }) => {
           value={amountToAdd} 
           onChange={(e) => setAmountToAdd(e.target.value)}
           placeholder="Add funds"
-          className="w-full px-3 py-1 bg-background border border-border text-text-light rounded-lg focus:ring-primary focus:border-primary"
+          className="w-full bg-slate-900/90 text-slate-100 placeholder-slate-400 border border-slate-700 rounded-lg px-3.5 py-2.5 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
         />
         <button onClick={handleAddSavings} className="px-4 py-1 bg-secondary text-white rounded-lg hover:bg-opacity-90 transition-colors">Add</button>
       </div>
@@ -102,11 +102,11 @@ const GoalsPage = () => {
         <form onSubmit={createGoal} className="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
           <div className="md:col-span-2">
             <label className="block text-sm font-medium text-text-muted mb-1">Goal Name</label>
-            <input type="text" value={formData.name} onChange={(e) => setFormData({...formData, name: e.target.value})} placeholder="e.g., New Laptop" className="w-full p-2 bg-background border border-border text-text-light rounded-lg" required />
+            <input type="text" value={formData.name} onChange={(e) => setFormData({...formData, name: e.target.value})} placeholder="e.g., New Laptop" className="w-full bg-slate-900/90 text-slate-100 placeholder-slate-400 border border-slate-700 rounded-lg px-3.5 py-2.5 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500" required />
           </div>
           <div>
             <label className="block text-sm font-medium text-text-muted mb-1">Target Amount</label>
-            <input type="number" value={formData.targetAmount} onChange={(e) => setFormData({...formData, targetAmount: e.target.value})} placeholder="$2,000" className="w-full p-2 bg-background border border-border text-text-light rounded-lg" required />
+            <input type="number" value={formData.targetAmount} onChange={(e) => setFormData({...formData, targetAmount: e.target.value})} placeholder="₹2,000" className="w-full bg-slate-900/90 text-slate-100 placeholder-slate-400 border border-slate-700 rounded-lg px-3.5 py-2.5 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500" required />
           </div>
           <button type="submit" className="w-full py-2 bg-primary text-white font-bold rounded-lg hover:bg-primary-hover shadow-lg">Create Goal</button>
         </form>
