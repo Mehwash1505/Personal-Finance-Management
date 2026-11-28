@@ -5,8 +5,8 @@ const Goal = require('../models/Goal');
 const Transaction = require('../models/Transaction');
 const { Configuration, PlaidApi, PlaidEnvironments } = require('plaid');
 
-// Plaid client config
-const plaidConfig = new Configuration({
+// Plaid client config 
+const plaidConfig = new Configuration({ 
   basePath: PlaidEnvironments.sandbox,
   baseOptions: {
     headers: {
@@ -117,6 +117,8 @@ const askAiAdvisor = async (req, res) => {
       Upcoming Bills: ${JSON.stringify(bills)}
       Recent Spending Summary: ${JSON.stringify(spendingSummary)}
     `;
+    console.log('Preparing AI prompt...');
+
     const fullPrompt = `
       You are "Veritas", a professional and friendly AI financial advisor for a Personal Finance Management app.
       A user is asking for advice.
@@ -134,13 +136,14 @@ const askAiAdvisor = async (req, res) => {
     `;
 
     console.log('Calling Gemini AI...');
+
     const result = await genAI.models.generateContent({
-     model: "gemini-3.1-pro-preview",
-     contents: fullPrompt
+      model: "gemini-3.1-pro-preview",
+      contents: fullPrompt
     });
 
     const aiText = result.text;
-
+    
     console.log('AI response generated successfully');
     console.log('Response length:', aiText.length, 'characters');
     console.log('=== AI ADVISOR REQUEST COMPLETED ===\n');

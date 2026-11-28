@@ -1,16 +1,16 @@
 // File: backend/__tests__/userRoutes.test.js
-const request = require('supertest');
+const request = require('supertest'); 
 // We will need to export our app from server.js for testing
 const { app, server } = require('../server'); // We'll modify server.js for this
 const mongoose = require('mongoose');
-const User = require('../models/User');
+const User = require('../models/User');  
 
 // Close the server and DB connection after all tests
 afterAll(async () => {
   await server.close();
-  await mongoose.connection.close();
+  await mongoose.connection.close(); 
 });
-
+ 
 describe('User API', () => {
   // Clear the users collection before each test
   beforeEach(async () => {
@@ -49,3 +49,5 @@ describe('User API', () => {
     expect(res.body.message).toBe('User already exists');
   });
 });
+
+//final edited file

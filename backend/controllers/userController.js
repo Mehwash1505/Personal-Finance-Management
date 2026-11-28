@@ -1,3 +1,5 @@
+// controllers/userController.js
+
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs'); // <-- Make sure bcrypt is imported
 const User = require('../models/User.js');
@@ -5,7 +7,7 @@ const speakeasy = require('speakeasy');
 const qrcode = require('qrcode');
 
 // --- Helper Function to Generate JWT ---
-const generateToken = (id) => {
+const generateToken = (id) => { 
   return jwt.sign({ id }, process.env.JWT_SECRET, {
     expiresIn: '30d',
   });

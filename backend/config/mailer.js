@@ -1,11 +1,13 @@
+//final file for mailer system
+
 const nodemailer = require('nodemailer');
 
-let transporter;
+let transporter;  
 
 // Yeh function Ethereal se ek TEST account banayega
-const setupTransporter = async () => {
+const setupTransporter = async () => { 
   if (transporter) return transporter; // Sirf ek baar banao
-
+ 
   try {
     transporter = nodemailer.createTransport({
       host: process.env.EMAIL_HOST,
@@ -15,7 +17,7 @@ const setupTransporter = async () => {
         user: process.env.EMAIL_USER,
         pass: process.env.EMAIL_PASS,
       },
-    });
+    }); 
 
     // Connection ko verify kar lete hain
     await transporter.verify();
