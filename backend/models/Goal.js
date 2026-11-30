@@ -1,7 +1,17 @@
 const mongoose = require('mongoose');
 
+const movementSchema = new mongoose.Schema(
+  {
+    type: { type: String, enum: ['contribution', 'withdrawal'], required: true },
+    amount: { type: Number, required: true },
+    requestId: { type: String, required: true },
+    createdAt: { type: Date, default: Date.now },
+  },
+  { _id: false }
+);
+
 const goalSchema = mongoose.Schema(
-  {  
+  {
     user: {
       type: mongoose.Schema.Types.ObjectId,
       required: true,
@@ -24,6 +34,7 @@ const goalSchema = mongoose.Schema(
       type: Date,
       required: false,
     },
+    movements: [movementSchema],
   },
   {
     timestamps: true,

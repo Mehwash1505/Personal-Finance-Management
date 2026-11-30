@@ -12,9 +12,8 @@ import {
   escapeHtml,
   filterByRange,
   formatCategoryLabel,
-  formatDate,
-  normalizeManualTransaction,
-  normalizePlaidTransaction,
+  formatDateKey,
+  normalizeCountedTransaction,
   summarizeTotals,
   toDateKey,
   validateTransaction,
@@ -44,6 +43,7 @@ const REPORT_STYLES = `
   th, td { border-bottom: 1px solid #ddd; padding: 6px 8px; text-align: left; }
   th { background: #f3f4f6; }
   .num { text-align: right; white-space: nowrap; }
+  .notice { border: 1px solid #c0392b; color: #c0392b; border-radius: 6px; padding: 10px 14px; margin-bottom: 20px; font-size: 12px; }
   @media print { body { margin: 12mm; } }
 `;
 
@@ -59,12 +59,12 @@ const describeFilters = (filters, rangeLabel) =>
     .filter(Boolean)
     .join(' · ') || 'None';
 
-const buildReportHtml = ({ rows, filters, rangeLabel, totals }) => {
+const buildReportHtml = ({ rows, filters, rangeLabel, totals, bankStatus }) => {
   const rowsHtml = rows.length
     ? rows
         .map(
           (r) => `<tr>
-            <td>${escapeHtml(formatDate(r.date))}</td>
+            <td>${escapeHtml(formatDateKey(r.date))}</td>
             <td>${escapeHtml(r.name)}</td>
             <td>${escapeHtml(formatCategoryLabel(r.category))}</td>
             <td>${escapeHtml(formatCategoryLabel(r.type))}</td>
@@ -88,10 +88,11 @@ const buildReportHtml = ({ rows, filters, rangeLabel, totals }) => {
       Generated ${escapeHtml(new Date().toLocaleString())} · ${rows.length} transaction(s)<br />
       Filters: ${escapeHtml(describeFilters(filters, rangeLabel))}
     </p>
+    ${bankStatus === 'unavailable' ? '<div class="notice">Bank transactions were unavailable when this report was generated. It contains manual transactions only, so the totals are incomplete.</div>' : ''}
     <div class="totals">
       <div>Income<strong>${escapeHtml(formatCurrency(totals.income))}</strong></div>
       <div>Expenses<strong>${escapeHtml(formatCurrency(totals.expenses))}</strong></div>
-      <div>Net<strong>${escapeHtml(formatCurrency(totals.balance))}</strong></div>
+      <div>Net cash flow<strong>${escapeHtml(formatCurrency(totals.netCashFlow))}</strong></div>
     </div>
     <table>
       <thead>
@@ -229,6 +230,8 @@ const EditTransactionModal = ({ transaction, onClose, onSaved }) => {
 const TransactionsPage = () => {
   const [rows, setRows] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState(null);
+  const [bankStatus, setBankStatus] = useState(null);
   const [filters, setFilters] = useState(EMPTY_FILTERS);
   const [rangeKey, setRangeKey] = useState('all');
   const [sort, setSort] = useState({ key: 'date', dir: 'desc' });
@@ -238,28 +241,20 @@ const TransactionsPage = () => {
   const [showImport, setShowImport] = useState(false);
 
   const fetchTransactions = useCallback(async () => {
-    const [manualResult, plaidResult] = await Promise.allSettled([
-      api.get('/api/transactions'),
-      api.get('/api/plaid/transactions'),
-    ]);
+    try {
+      const { data } = await api.get('/api/transactions/ledger');
 
-    if (manualResult.status === 'rejected') {
-      console.error('Failed to fetch transactions:', manualResult.reason);
-      toast.error('Could not load transactions.');
+      setRows(data.transactions.map(normalizeCountedTransaction));
+      setBankStatus(data.bankStatus);
+      setLoadError(null);
+    } catch (error) {
+      console.error('Failed to load transactions:', error);
+      setRows([]);
+      setBankStatus(null);
+      setLoadError('Could not load transactions. Try again shortly.');
+    } finally {
+      setIsLoading(false);
     }
-
-    const manual =
-      manualResult.status === 'fulfilled' && Array.isArray(manualResult.value.data)
-        ? manualResult.value.data.map(normalizeManualTransaction)
-        : [];
-
-    const plaid =
-      plaidResult.status === 'fulfilled' && Array.isArray(plaidResult.value.data?.added)
-        ? plaidResult.value.data.added.map(normalizePlaidTransaction)
-        : [];
-
-    setRows([...manual, ...plaid]);
-    setIsLoading(false);
   }, []);
 
   useEffect(() => {
@@ -342,9 +337,16 @@ const TransactionsPage = () => {
     const toastId = toast.loading('Preparing your download...');
 
     try {
-      const { data } = await api.get('/api/transactions/export', { responseType: 'blob' });
-      downloadBlob(data, 'manual_transactions.csv');
-      toast.success('Download started!');
+      const { data, headers } = await api.get('/api/transactions/export', { responseType: 'blob' });
+      const incomplete = headers['x-bank-data-status'] === 'unavailable';
+
+      downloadBlob(data, incomplete ? 'transactions_INCOMPLETE.csv' : 'transactions.csv');
+
+      if (incomplete) {
+        toast.error('Bank transactions were unavailable. This CSV is marked incomplete.');
+      } else {
+        toast.success('Download started!');
+      }
     } catch (error) {
       console.error('Error downloading transactions:', error);
       toast.error('Could not download file.');
@@ -369,6 +371,7 @@ const TransactionsPage = () => {
         filters,
         rangeLabel,
         totals,
+        bankStatus,
       })
     );
     reportWindow.document.close();
@@ -380,6 +383,27 @@ const TransactionsPage = () => {
 
   if (isLoading) {
     return <Spinner />;
+  }
+
+  if (loadError) {
+    return (
+      <div className="container mx-auto">
+        <h1 className="text-4xl font-bold text-text-light my-6">Transactions</h1>
+        <div className={`${CARD_CLASS} text-center space-y-4`} role="alert">
+          <p className="text-danger font-semibold">{loadError}</p>
+          <button
+            type="button"
+            onClick={() => {
+              setIsLoading(true);
+              fetchTransactions();
+            }}
+            className="py-2 px-4 rounded-lg bg-primary text-white font-bold hover:bg-primary-hover transition-colors"
+          >
+            Try again
+          </button>
+        </div>
+      </div>
+    );
   }
 
   return (
@@ -413,6 +437,22 @@ const TransactionsPage = () => {
           </button>
         </div>
       </div>
+
+      {bankStatus === 'unavailable' && (
+        <div className={`${CARD_CLASS} mb-6 border-danger`} role="alert">
+          <p className="font-semibold text-danger">Bank transactions are unavailable right now.</p>
+          <p className="text-sm text-text-muted mt-1">
+            Showing manual transactions only. Bank data is excluded from this list, the totals and exports, so the totals below are incomplete.
+          </p>
+          <button
+            type="button"
+            onClick={fetchTransactions}
+            className="mt-3 text-primary hover:text-primary-hover font-medium"
+          >
+            Try again
+          </button>
+        </div>
+      )}
 
       <div className={`${CARD_CLASS} mb-6`}>
         <div className="flex flex-wrap gap-2 mb-4">
@@ -457,10 +497,13 @@ const TransactionsPage = () => {
 
         <div className="flex flex-wrap justify-between items-center gap-3 mt-4 text-sm">
           <p className="text-text-muted">
+            {bankStatus === 'unavailable' && (
+              <span className="text-danger font-semibold">Incomplete (bank data unavailable) · </span>
+            )}
             {visibleRows.length} result{visibleRows.length === 1 ? '' : 's'} · Income{' '}
             <span className="text-secondary font-semibold">{formatCurrency(totals.income)}</span> · Expenses{' '}
-            <span className="text-danger font-semibold">{formatCurrency(totals.expenses)}</span> · Net{' '}
-            <span className="text-text-light font-semibold">{formatCurrency(totals.balance)}</span>
+            <span className="text-danger font-semibold">{formatCurrency(totals.expenses)}</span> · Net cash flow{' '}
+            <span className="text-text-light font-semibold">{formatCurrency(totals.netCashFlow)}</span>
           </p>
           <button type="button" onClick={clearFilters} className="text-primary hover:text-primary-hover font-medium">
             Clear filters
@@ -486,7 +529,7 @@ const TransactionsPage = () => {
               {pageRows.length > 0 ? (
                 pageRows.map((t) => (
                   <tr key={`${t.source}-${t.id}`} className="border-t border-border hover:bg-background/40">
-                    <td className="p-3 whitespace-nowrap text-text-muted">{formatDate(t.date)}</td>
+                    <td className="p-3 whitespace-nowrap text-text-muted">{formatDateKey(t.date)}</td>
                     <td className="p-3 text-text-light font-medium">{t.name}</td>
                     <td className="p-3 text-text-muted">{formatCategoryLabel(t.category)}</td>
                     <td className="p-3">

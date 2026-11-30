@@ -96,6 +96,10 @@ const LinkBankAccountModal = ({ isOpen, onClose, onPlaidConnect, isPlaidReady = 
 
   const renderIndianDetails = () => (
     <form onSubmit={requestOtp} className="space-y-5">
+      <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300">
+        Demo only. No bank data is fetched. Balances and transactions are simulated.
+      </div>
+
       <div>
         <label className="mb-1.5 block text-sm font-medium text-text-muted">Bank</label>
         <select value={bankName} onChange={(e) => setBankName(e.target.value)} className="field">

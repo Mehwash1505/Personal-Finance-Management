@@ -4,28 +4,57 @@ import AuthContext from '../context/AuthContext';
 import API_BASE_URL from '../config/api';
 import { formatCurrency } from '../utils/currency';
 
-const NetWorth = () => {
+const NetWorth = ({ bankStatus }) => {
   const [data, setData] = useState(null);
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(bankStatus === 'available');
   const { user } = useContext(AuthContext);
 
   useEffect(() => {
+    if (bankStatus !== 'available') {
+      setData(null);
+      return undefined;
+    }
+
+    let cancelled = false;
+
     const fetchNetWorth = async () => {
       if (!user) return;
+      setIsLoading(true);
       const config = { headers: { Authorization: `Bearer ${user.token}` } };
       try {
         const res = await axios.get(`${API_BASE_URL}/api/plaid/net-worth`, config);
-        setData(res.data);
+        if (!cancelled) setData(res.data);
       } catch (error) {
-        // Fails gracefully if no Plaid token is found
-        setData(null);
+        if (!cancelled) setData(null);
       } finally {
-        setIsLoading(false);
+        if (!cancelled) setIsLoading(false);
       }
     };
 
     fetchNetWorth();
-  }, [user]);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user, bankStatus]);
+
+  if (bankStatus === 'unavailable') {
+    return (
+      <div>
+        <h3 className="text-lg font-semibold text-text-light mb-4">Net Worth</h3>
+        <p className="text-sm text-text-muted">Bank balances are unavailable right now.</p>
+      </div>
+    );
+  }
+
+  if (bankStatus !== 'available') {
+    return (
+      <div>
+        <h3 className="text-lg font-semibold text-text-light mb-4">Net Worth</h3>
+        <p className="text-sm text-text-muted">Link a bank account to calculate your net worth.</p>
+      </div>
+    );
+  }
 
   if (isLoading) {
     return <div className="text-text-muted">Loading Net Worth...</div>;
@@ -49,7 +78,7 @@ const NetWorth = () => {
           </div>
         </div>
       ) : (
-        <p className="text-sm text-text-muted">Link a bank account to calculate your net worth.</p>
+        <p className="text-sm text-text-muted">Net worth is unavailable right now.</p>
       )}
     </div>
   );

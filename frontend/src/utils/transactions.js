@@ -56,30 +56,49 @@ export const validateTransaction = ({ name, amount, category, type }) => {
   return errors;
 };
 
+// Mirrors backend/services/financialCalculations.js: calendar days are IST, independent of the browser timezone.
+const IST_OFFSET_MS = 330 * 60 * 1000;
+const DATE_KEY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
 export const toDateKey = (value) => {
   if (value == null) return null;
+  if (typeof value === 'string' && DATE_KEY_PATTERN.test(value)) return value;
 
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return null;
 
-  const pad = (n) => String(n).padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  return new Date(date.getTime() + IST_OFFSET_MS).toISOString().slice(0, 10);
 };
 
 export const getRangeStartKey = (rangeKey, now = new Date()) => {
   const monthsBack = RANGE_MONTHS_BACK[rangeKey];
   if (monthsBack === undefined) return null;
 
-  return toDateKey(new Date(now.getFullYear(), now.getMonth() - monthsBack, 1));
+  const shifted = new Date(now.getTime() + IST_OFFSET_MS);
+  const firstDay = new Date(Date.UTC(shifted.getUTCFullYear(), shifted.getUTCMonth() - monthsBack, 1));
+
+  return firstDay.toISOString().slice(0, 10);
+};
+
+// Bounded ranges end on the last IST day of the current month, matching the backend dashboard period.
+export const getRangeEndKey = (rangeKey, now = new Date()) => {
+  if (RANGE_MONTHS_BACK[rangeKey] === undefined) return null;
+
+  const shifted = new Date(now.getTime() + IST_OFFSET_MS);
+  const lastDay = new Date(Date.UTC(shifted.getUTCFullYear(), shifted.getUTCMonth() + 1, 0));
+
+  return lastDay.toISOString().slice(0, 10);
 };
 
 export const filterByRange = (transactions, rangeKey) => {
   const startKey = getRangeStartKey(rangeKey);
   if (!startKey) return transactions;
 
+  const endKey = getRangeEndKey(rangeKey);
+
   return transactions.filter((t) => {
     const key = toDateKey(t.date);
-    return key !== null && key >= startKey;
+    return key !== null && key >= startKey && key <= endKey;
   });
 };
 
@@ -92,41 +111,38 @@ export const summarizeTotals = (transactions) => {
     else if (t.type === 'expense') expenses += t.amount;
   });
 
-  const balance = income - expenses;
+  const netCashFlow = income - expenses;
 
   return {
     income,
     expenses,
-    balance,
-    savingsRate: income > 0 ? (balance / income) * 100 : null,
+    netCashFlow,
+    savingsRate: income > 0 ? (netCashFlow / income) * 100 : null,
   };
 };
 
-const SOURCE_LABELS = { statement: 'Statement', aa: 'Bank (AA)' };
+const SOURCE_LABELS = { manual: 'Manual', statement: 'Statement', plaid: 'Plaid' };
 
-export const normalizeManualTransaction = (t) => ({
-  id: t._id,
+// Rows come from /api/plaid/dashboard, which already applies AA exclusion, pending removal, Plaid pagination and dedupe.
+export const normalizeCountedTransaction = (t) => ({
+  id: t.id,
   name: t.name || '',
   amount: Math.abs(Number(t.amount) || 0),
-  type: t.type?.toLowerCase(),
+  type: t.type,
   category: t.category || 'Uncategorized',
-  date: t.createdAt,
+  date: t.date || null,
   source: SOURCE_LABELS[t.source] || 'Manual',
-  editable: true,
-});
-
-export const normalizePlaidTransaction = (t) => ({
-  id: t.transaction_id,
-  name: t.name || '',
-  amount: Math.abs(Number(t.amount) || 0),
-  type: Number(t.amount) < 0 ? 'income' : 'expense',
-  category: t.personal_finance_category?.primary || t.category?.[0] || 'Uncategorized',
-  date: t.date || t.authorized_date,
-  source: 'Plaid',
-  editable: false,
+  editable: t.source !== 'plaid',
 });
 
 export const formatDate = (value) => (value ? new Date(value).toLocaleDateString() : 'Date unavailable');
+
+export const formatDateKey = (key) => {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(key || '');
+  if (!match) return 'Date unavailable';
+
+  return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3])).toLocaleDateString();
+};
 
 export const formatCategoryLabel = (value) =>
   (value || 'Uncategorized')

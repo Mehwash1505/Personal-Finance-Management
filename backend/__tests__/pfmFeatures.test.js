@@ -52,12 +52,13 @@ beforeEach(() => {
 describe('encryption', () => {
   beforeAll(() => {
     process.env.JWT_SECRET = 'test-secret';
+    process.env.ENCRYPTION_KEY = 'test-encryption-key-at-least-32-chars';
   });
 
   it('round-trips a value and marks it with the encrypted prefix', () => {
     const encrypted = encrypt('access-token-123');
 
-    expect(encrypted.startsWith('enc:v1:')).toBe(true);
+    expect(encrypted.startsWith('enc:v2:')).toBe(true);
     expect(encrypted).not.toContain('access-token-123');
     expect(decrypt(encrypted)).toBe('access-token-123');
   });
@@ -77,7 +78,7 @@ describe('encryption', () => {
 
   it('throws when the auth tag has been tampered with', () => {
     const [, , iv, , data] = encrypt('sensitive').split(':');
-    const tampered = `enc:v1:${iv}:${Buffer.alloc(16).toString('base64')}:${data}`;
+    const tampered = `enc:v2:${iv}:${Buffer.alloc(16).toString('base64')}:${data}`;
 
     expect(() => decrypt(tampered)).toThrow();
   });
@@ -425,6 +426,7 @@ describe('Account Aggregator consent flow', () => {
   beforeEach(() => {
     delete process.env.SETU_CLIENT_ID;
     delete process.env.SETU_CLIENT_SECRET;
+    process.env.AA_SIMULATION_ENABLED = 'true';
     fakeUser = { linkedIndianAccounts: [], save: jest.fn().mockResolvedValue(undefined) };
     User.findById.mockResolvedValue(fakeUser);
     Transaction.find.mockReturnValue(leanResult([]));
@@ -491,6 +493,10 @@ describe('Account Aggregator consent flow', () => {
 
     expect(res.status).toBe(404);
     expect(Transaction.insertMany).not.toHaveBeenCalled();
+  });
+
+  afterEach(() => {
+    delete process.env.AA_SIMULATION_ENABLED;
   });
 });
 

@@ -1,4 +1,8 @@
-.env 
+.env
+.env.*
+!.env.example
+*.ndjson
+*.manifest.json
 /frontend/.env.development.local
 /frontend/.env.test.local
 /frontend/.env.production.local
@@ -26,3 +30,5 @@ Thumbs.debug
 frontend/.env
 pfm-zip.zip
 node_modules/
+
+/backend/node_modules_old/

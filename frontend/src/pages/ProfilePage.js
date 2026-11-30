@@ -54,6 +54,8 @@ const ProfilePage = () => {
   const [twoFactorToken, setTwoFactorToken] = useState('');
   const [is2FALoading, setIs2FALoading] = useState(false);
   const [twoFactorError, setTwoFactorError] = useState('');
+  const [disablePassword, setDisablePassword] = useState('');
+  const [disableCode, setDisableCode] = useState('');
 
   const [linkedAccounts, setLinkedAccounts] = useState([]);
 
@@ -129,6 +131,7 @@ const ProfilePage = () => {
         { ...passwordData },
         authConfig
       );
+      login({ ...user, token: res.data.token });
       toast.success(res.data.message || 'Password changed successfully!');
       setPasswordData({ oldPassword: '', newPassword: '', confirmPassword: '' });
     } catch (error) {
@@ -175,12 +178,19 @@ const ProfilePage = () => {
     }
   };
 
-  const handleDisable2FA = async () => {
+  const handleDisable2FA = async (e) => {
+    e.preventDefault();
     if (!window.confirm('Are you sure you want to disable 2FA?')) return;
     setIs2FALoading(true);
     try {
-      const res = await axios.post(`${API_BASE_URL}/api/users/2fa/disable`, {}, authConfig);
+      const res = await axios.post(
+        `${API_BASE_URL}/api/users/2fa/disable`,
+        { password: disablePassword, token: disableCode },
+        authConfig
+      );
       toast.success(res.data.message);
+      setDisablePassword('');
+      setDisableCode('');
       login(res.data.user);
     } catch (error) {
       toast.error('Failed to disable 2FA.');
@@ -219,9 +229,11 @@ const ProfilePage = () => {
               <span className="rounded-full bg-white/15 px-3 py-1 text-xs font-semibold">
                 {linkedAccounts.length} linked bank{linkedAccounts.length === 1 ? '' : 's'}
               </span>
-              <span className="rounded-full bg-white/15 px-3 py-1 text-xs font-semibold">
-                Linked balance {formatCurrency(linkedBalance)}
-              </span>
+              {linkedAccounts.length > 0 && (
+                <span className="rounded-full bg-white/15 px-3 py-1 text-xs font-semibold">
+                  Simulated balance {formatCurrency(linkedBalance)}
+                </span>
+              )}
             </div>
           </div>
         </div>
@@ -352,14 +364,39 @@ const ProfilePage = () => {
                     <p className="text-sm text-text-muted">
                       2FA is <span className="font-semibold text-secondary">enabled</span> on your account.
                     </p>
-                    <button
-                      type="button"
-                      onClick={handleDisable2FA}
-                      disabled={is2FALoading}
-                      className="w-full rounded-xl bg-danger py-2.5 font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50"
-                    >
-                      {is2FALoading ? 'Disabling...' : 'Disable 2FA'}
-                    </button>
+                    <form onSubmit={handleDisable2FA} className="space-y-3">
+                      <div>
+                        <Label>Current password</Label>
+                        <input
+                          type="password"
+                          value={disablePassword}
+                          onChange={(e) => setDisablePassword(e.target.value)}
+                          className="field"
+                          required
+                          disabled={is2FALoading}
+                        />
+                      </div>
+                      <div>
+                        <Label>6-digit code from your authenticator</Label>
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          value={disableCode}
+                          onChange={(e) => setDisableCode(e.target.value.replace(/\D/g, ''))}
+                          className="field text-center tracking-widest"
+                          maxLength={6}
+                          required
+                          disabled={is2FALoading}
+                        />
+                      </div>
+                      <button
+                        type="submit"
+                        disabled={is2FALoading || disableCode.length < 6 || !disablePassword}
+                        className="w-full rounded-xl bg-danger py-2.5 font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+                      >
+                        {is2FALoading ? 'Disabling...' : 'Disable 2FA'}
+                      </button>
+                    </form>
                   </div>
                 ) : (
                   <div className="space-y-3">

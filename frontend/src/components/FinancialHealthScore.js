@@ -17,29 +17,41 @@ const getTone = (score) => {
   return { stroke: '#EF4444', text: 'text-danger', badge: 'bg-danger/10 text-danger border-danger/30', label: 'Needs attention' };
 };
 
-const FinancialHealthScore = () => {
+const FinancialHealthScore = ({ rangeKey = 'all' }) => {
   const [score, setScore] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const { user } = useContext(AuthContext);
 
   useEffect(() => {
+    let cancelled = false;
+
     const fetchScore = async () => {
       if (!user) return;
-      const config = { headers: { Authorization: `Bearer ${user.token}` } };
+      setIsLoading(true);
+      const config = {
+        headers: { Authorization: `Bearer ${user.token}` },
+        params: { range: rangeKey },
+      };
       try {
         const res = await axios.get(`${API_BASE_URL}/api/plaid/health-score`, config);
-        setScore(res.data.score);
+        if (!cancelled) setScore(res.data.score);
       } catch (error) {
-        setScore(null);
+        if (!cancelled) setScore(null);
       } finally {
-        setIsLoading(false);
+        if (!cancelled) setIsLoading(false);
       }
     };
     fetchScore();
-  }, [user]);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user, rangeKey]);
 
   if (isLoading) return <div className="text-center text-text-muted">Calculating score...</div>;
-  if (!score) return <div className="text-center text-text-muted">Link an account to see your score.</div>;
+  if (score === null || score === undefined) {
+    return <div className="text-center text-text-muted">Score unavailable right now. Try again shortly.</div>;
+  }
 
   const clamped = Math.min(Math.max(Number(score) || 0, 0), 100);
   const tone = getTone(clamped);

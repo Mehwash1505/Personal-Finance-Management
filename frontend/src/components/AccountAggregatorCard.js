@@ -53,7 +53,7 @@ const AccountAggregatorCard = ({ accounts = [], onChanged }) => {
     <section className="card p-6">
       <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-lg font-bold text-text-light">Linked bank accounts</h2>
+          <h2 className="text-lg font-bold text-text-light">Linked bank accounts (demo)</h2>
           <p className="mt-1 text-sm text-text-muted">Indian banks via RBI Account Aggregator</p>
         </div>
         <button
@@ -63,6 +63,10 @@ const AccountAggregatorCard = ({ accounts = [], onChanged }) => {
         >
           <PlusIcon className="h-4 w-4" /> Link Bank Account
         </button>
+      </div>
+
+      <div className="mb-5 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300">
+        Demo only. Balances and transactions shown here are simulated and are not from your bank.
       </div>
 
       {accounts.length === 0 ? (
@@ -100,7 +104,10 @@ const AccountAggregatorCard = ({ accounts = [], onChanged }) => {
                 </div>
 
                 <div className="flex items-center justify-between gap-4 sm:flex-col sm:items-end">
-                  <p className="text-lg font-bold text-text-light">{formatCurrency(account.balance)}</p>
+                  <div className="text-right">
+                    <p className="text-lg font-bold text-text-light">{formatCurrency(account.balance)}</p>
+                    <p className="text-[10px] font-semibold uppercase tracking-wide text-amber-600 dark:text-amber-300">Simulated</p>
+                  </div>
                   <div className="flex gap-3 text-sm font-medium">
                     <button
                       type="button"

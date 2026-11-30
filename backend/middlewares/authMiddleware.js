@@ -1,9 +1,7 @@
-//middleware path corrected
-
 const jwt = require('jsonwebtoken');
 const User = require('../models/User.js');
- 
-const protect = async (req, res, next) => { 
+
+const protect = async (req, res, next) => {
   let token;
 
   if (
@@ -17,15 +15,31 @@ const protect = async (req, res, next) => {
     return res.status(401).json({ message: 'Not authorized, no token' });
   }
 
-  // If we have a token (from either place), try to verify it
+  let decoded;
+
   try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
-    req.user = await User.findById(decoded.id).select('-password');
-    next(); // All good, proceed to the actual route handler
+    decoded = jwt.verify(token, process.env.JWT_SECRET);
   } catch (error) {
-    console.error('Token verification failed:', error);
-    res.status(401).json({ message: 'Not authorized, token failed' });
+    console.error('Token verification failed:', error.message);
+    return res.status(401).json({ message: 'Not authorized, token failed' });
   }
+
+  if (decoded.is2FAPending) {
+    return res.status(401).json({ message: 'Not authorized, 2FA verification required' });
+  }
+
+  const user = await User.findById(decoded.id).select('-password');
+
+  if (!user) {
+    return res.status(401).json({ message: 'Not authorized, user not found' });
+  }
+
+  if ((decoded.tokenVersion ?? 0) !== (user.tokenVersion ?? 0)) {
+    return res.status(401).json({ message: 'Not authorized, session revoked' });
+  }
+
+  req.user = user;
+  next();
 };
 
 module.exports = { protect };

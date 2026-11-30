@@ -11,6 +11,7 @@ const {
   getInvestments,
   getHealthScore,
   getInsights,
+  getDashboard,
 } = require('../controllers/plaidController');
 
 const { protect } = require('../middlewares/authMiddleware');
@@ -26,5 +27,6 @@ router.get('/investments', protect, getInvestments);
 
 router.get('/health-score', protect, getHealthScore);
 router.get('/insights', protect, getInsights);
+router.get('/dashboard', protect, getDashboard);
 
 module.exports = router;

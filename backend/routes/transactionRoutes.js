@@ -5,6 +5,7 @@ const {
   addTransaction,
   updateTransaction,
   deleteTransaction,
+  getLedger,
   exportTransactions,
   exportTransactionsPdf,
   importStatement,
@@ -12,6 +13,7 @@ const {
 const { protect } = require('../middlewares/authMiddleware');
 
 router.route('/').get(protect, getTransactions).post(protect, addTransaction);
+router.route('/ledger').get(protect, getLedger);
 router.route('/export').get(protect, exportTransactions);
 router.route('/export-pdf').get(protect, exportTransactionsPdf);
 router.post('/import-statement', protect, importStatement);

@@ -1,50 +1,101 @@
 // controllers/plaidController.js
 
-const {
-  Configuration,
-  PlaidApi,
-  PlaidEnvironments,
-  Products,
-  CountryCode,
-} = require('plaid');
+const { Products, CountryCode } = require('plaid');
 
 const User = require('../models/User.js');
 const Transaction = require('../models/Transaction.js');
 const Bill = require('../models/Bill.js');
-const { encrypt, decrypt } = require('../utils/encryption.js');
+const Goal = require('../models/Goal.js');
+const { encrypt } = require('../utils/encryption.js');
 const { buildInsights, detectRecurring } = require('../services/insightsService.js');
-const { sumActiveBalances } = require('./aaController.js');
+const {
+  decryptPlaidAccessToken,
+  fetchPlaidTransactions,
+  loadCountedLedger,
+  PlaidConnectionError,
+  PlaidUnavailableError,
+} = require('../services/budgetSpendService.js');
+const {
+  buildBudgetStatus,
+  buildCountedTransactions,
+  buildSpendingByCategory,
+  filterByPeriod,
+  getMonthPeriod,
+  resolvePeriod,
+  roundCurrency,
+  summarizeTotals,
+} = require('../services/financialCalculations.js');
+const { createPlaidClient } = require('../config/plaid.js');
+const { normalizeCategory } = require('../utils/categories.js');
 
-const configuration = new Configuration({
-  basePath: PlaidEnvironments.sandbox,
-  baseOptions: {
-    headers: {
-      'PLAID-CLIENT-ID': process.env.PLAID_CLIENT_ID,
-      'PLAID-SECRET': process.env.PLAID_SECRET,
-    },
-  },
-});
-
-const plaidClient = new PlaidApi(configuration);
-
-const MAX_PLAID_PAGES = 20;
+const plaidClient = createPlaidClient();
 
 // --------------------------------------------------
 // SHARED HELPERS
 // --------------------------------------------------
 
-const getPlaidAccessToken = (user) => {
-  if (!user?.plaidAccessToken) {
-    return null;
+const PLAID_UNAVAILABLE_CODE = 'PLAID_UNAVAILABLE';
+
+const sendFailure = (res, error, message) => {
+  if (error instanceof PlaidConnectionError) {
+    return res.status(409).json({
+      code: error.code,
+      message: 'Your linked bank connection needs attention. Please reconnect your bank account.',
+    });
   }
 
-  try {
-    return decrypt(user.plaidAccessToken);
-  } catch (error) {
-    console.error('Unable to decrypt Plaid access token:', error.message);
-    return null;
+  if (error instanceof PlaidUnavailableError) {
+    return res.status(503).json({
+      code: PLAID_UNAVAILABLE_CODE,
+      message: 'Bank transactions are temporarily unavailable. Totals are hidden until they can be loaded.',
+    });
   }
+
+  return res.status(500).json({ message });
 };
+
+const buildMonthlySeries = (transactions) => {
+  const monthlyData = transactions.reduce((acc, transaction) => {
+    if (!transaction.dateKey) {
+      return acc;
+    }
+
+    const monthKey = transaction.dateKey.slice(0, 7);
+
+    if (!acc[monthKey]) {
+      acc[monthKey] = { income: 0, expenses: 0 };
+    }
+
+    const amount = Math.abs(Number(transaction.amount) || 0);
+
+    if (transaction.type === 'income') {
+      acc[monthKey].income += amount;
+    } else if (transaction.type === 'expense') {
+      acc[monthKey].expenses += amount;
+    }
+
+    return acc;
+  }, {});
+
+  return Object.keys(monthlyData)
+    .sort()
+    .map((monthKey) => {
+      const [year, month] = monthKey.split('-').map(Number);
+      const date = new Date(year, month - 1, 2);
+
+      const { income, expenses } = monthlyData[monthKey];
+
+      return {
+        month: date.toLocaleString('default', { month: 'short', year: 'numeric' }),
+        Income: roundCurrency(income),
+        Expenses: roundCurrency(expenses),
+        Net: roundCurrency(income - expenses),
+      };
+    });
+};
+
+// Throws PlaidConnectionError on decryption failure so callers never treat a broken link as manual-only.
+const getPlaidAccessToken = (user) => decryptPlaidAccessToken(user);
 
 const parseDateRange = ({ startDate, endDate }) => {
   const range = {};
@@ -90,103 +141,16 @@ const isWithinRange = (date, { start, end }) => {
   return true;
 };
 
-// Plaid transactions are fetched only when an account is linked.
-// If Plaid is unavailable, manual transactions can still be used.
-const getPlaidTransactions = async (user) => {
-  const accessToken = getPlaidAccessToken(user);
-
-  if (!accessToken) {
-    return [];
-  }
-
-  try {
-    const transactions = [];
-    let cursor;
-    let hasMore = true;
-    let pageCount = 0;
-
-    while (hasMore && pageCount < MAX_PLAID_PAGES) {
-      const response = await plaidClient.transactionsSync({
-        access_token: accessToken,
-        ...(cursor ? { cursor } : {}),
-      });
-
-      transactions.push(...(response.data.added || []));
-      cursor = response.data.next_cursor;
-      hasMore = response.data.has_more;
-      pageCount++;
-    }
-
-    return transactions;
-  } catch (error) {
-    console.error(
-      'Plaid transaction fetch failed:',
-      error.response?.data || error.message
-    );
-
-    return [];
-  }
-};
-
+// Throws when Plaid data cannot be read, so totals are never reported from manual rows alone.
 const getCombinedTransactions = async (user, range = {}) => {
   const [plaidTransactions, manualTransactions] = await Promise.all([
-    getPlaidTransactions(user),
+    fetchPlaidTransactions(user),
     Transaction.find({ user: user._id }).lean(),
   ]);
 
-  const combined = [];
-
-  plaidTransactions.forEach((transaction) => {
-    const amount = Number(transaction.amount) || 0;
-
-    combined.push({
-      amount,
-      name: transaction.merchant_name || transaction.name || '',
-      type: amount < 0 ? 'income' : 'expense',
-      category:
-        transaction.personal_finance_category?.primary ||
-        transaction.category?.[0] ||
-        'UNCATEGORIZED',
-      date: transaction.date,
-      source: 'plaid',
-    });
-  });
-
-  manualTransactions.forEach((transaction) => {
-    combined.push({
-      amount: Math.abs(Number(transaction.amount) || 0),
-      name: transaction.name || '',
-      type: transaction.type?.toLowerCase(),
-      category: transaction.category || 'UNCATEGORIZED',
-      date: transaction.date || transaction.createdAt,
-      source: 'manual',
-    });
-  });
-
-  return combined.filter((transaction) =>
+  return buildCountedTransactions({ plaidTransactions, manualTransactions }).filter((transaction) =>
     isWithinRange(transaction.date, range)
   );
-};
-
-const normalizeCategory = (category) => {
-  return String(category || 'UNCATEGORIZED')
-    .trim()
-    .toUpperCase();
-};
-
-const buildSpendingByCategory = (transactions) => {
-  return transactions.reduce((acc, transaction) => {
-    if (transaction.type !== 'expense') {
-      return acc;
-    }
-
-    const category = normalizeCategory(transaction.category);
-
-    acc[category] =
-      (acc[category] || 0) + Math.abs(Number(transaction.amount) || 0);
-
-    return acc;
-  }, {});
 };
 
 const getCurrentSpending = async (user) => {
@@ -299,9 +263,7 @@ const getTransactions = async (req, res) => {
       error.response?.data || error.message
     );
 
-    res.status(500).json({
-      message: 'Failed to fetch transactions.',
-    });
+    sendFailure(res, error, 'Failed to fetch transactions.');
   }
 };
 
@@ -331,9 +293,7 @@ const getAccounts = async (req, res) => {
       error.response?.data || error.message
     );
 
-    res.status(500).json({
-      message: 'Failed to fetch accounts.',
-    });
+    sendFailure(res, error, 'Failed to fetch accounts.');
   }
 };
 
@@ -372,9 +332,7 @@ const getDataSummary = async (req, res) => {
       error.response?.data || error.message
     );
 
-    res.status(500).json({
-      message: 'Failed to fetch summary.',
-    });
+    sendFailure(res, error, 'Failed to fetch summary.');
   }
 };
 
@@ -400,71 +358,14 @@ const getMonthlySummary = async (req, res) => {
 
     const transactions = await getCombinedTransactions(user, dateRange);
 
-    const monthlyData = transactions.reduce((acc, transaction) => {
-      if (!transaction.date) {
-        return acc;
-      }
-
-      const transactionDate = new Date(transaction.date);
-
-      if (Number.isNaN(transactionDate.getTime())) {
-        return acc;
-      }
-
-      const monthKey = [
-        transactionDate.getFullYear(),
-        String(transactionDate.getMonth() + 1).padStart(2, '0'),
-      ].join('-');
-
-      if (!acc[monthKey]) {
-        acc[monthKey] = {
-          income: 0,
-          expenses: 0,
-        };
-      }
-
-      const amount = Math.abs(Number(transaction.amount) || 0);
-
-      if (transaction.type === 'income') {
-        acc[monthKey].income += amount;
-      } else if (transaction.type === 'expense') {
-        acc[monthKey].expenses += amount;
-      }
-
-      return acc;
-    }, {});
-
-    const chartData = Object.keys(monthlyData)
-      .sort()
-      .map((monthKey) => {
-        const [year, month] = monthKey.split('-').map(Number);
-
-        const date = new Date(year, month - 1, 2);
-
-        return {
-          month: date.toLocaleString('default', {
-            month: 'short',
-            year: 'numeric',
-          }),
-          Income: parseFloat(
-            monthlyData[monthKey].income.toFixed(2)
-          ),
-          Expenses: parseFloat(
-            monthlyData[monthKey].expenses.toFixed(2)
-          ),
-        };
-      });
-
-    res.json(chartData);
+    res.json(buildMonthlySeries(transactions));
   } catch (error) {
     console.error(
       'Error fetching monthly summary:',
       error.response?.data || error.message
     );
 
-    res.status(500).json({
-      message: 'Failed to fetch monthly summary.',
-    });
+    sendFailure(res, error, 'Failed to fetch monthly summary.');
   }
 };
 
@@ -483,15 +384,15 @@ const getNetWorth = async (req, res) => {
     }
 
     const accessToken = getPlaidAccessToken(user);
-    const indianAssets = sumActiveBalances(user);
 
     // Manual transactions do not contain account balances.
     // Therefore, do not treat income minus expenses as net worth.
+    // Account Aggregator balances are simulated and are excluded.
     if (!accessToken) {
       return res.json({
-        assets: parseFloat(indianAssets.toFixed(2)),
+        assets: 0,
         liabilities: 0,
-        netWorth: parseFloat(indianAssets.toFixed(2)),
+        netWorth: 0,
       });
     }
 
@@ -501,7 +402,7 @@ const getNetWorth = async (req, res) => {
 
     const accounts = response.data.accounts || [];
 
-    let assets = indianAssets;
+    let assets = 0;
     let liabilities = 0;
 
     accounts.forEach((account) => {
@@ -532,9 +433,7 @@ const getNetWorth = async (req, res) => {
       error.response?.data || error.message
     );
 
-    res.status(500).json({
-      message: 'Failed to fetch net worth.',
-    });
+    sendFailure(res, error, 'Failed to fetch net worth.');
   }
 };
 
@@ -564,9 +463,7 @@ const getInvestments = async (req, res) => {
       error.response?.data || error.message
     );
 
-    res.status(500).json({
-      message: 'Failed to fetch investments.',
-    });
+    sendFailure(res, error, 'Failed to fetch investments.');
   }
 };
 
@@ -584,10 +481,11 @@ const getHealthScore = async (req, res) => {
       });
     }
 
-    const dateRange = parseDateRange(req.query);
+    const now = new Date();
+    const period = resolvePeriod(req.query.range || 'all', now);
 
-    if (dateRange.invalid) {
-      return res.status(400).json({ message: dateRange.invalid });
+    if (!period) {
+      return res.status(400).json({ message: 'Invalid range.' });
     }
 
     // Credit score component is available only when Plaid is linked.
@@ -595,47 +493,40 @@ const getHealthScore = async (req, res) => {
     const accessToken = getPlaidAccessToken(user);
 
     if (accessToken) {
-      try {
-        const accountsResponse = await plaidClient.accountsGet({
-          access_token: accessToken,
-        });
+      const accountsResponse = await plaidClient.accountsGet({
+        access_token: accessToken,
+      });
 
-        const creditAccounts = (
-          accountsResponse.data.accounts || []
-        ).filter((account) => account.type === 'credit');
+      const creditAccounts = (
+        accountsResponse.data.accounts || []
+      ).filter((account) => account.type === 'credit');
 
-        let totalCreditLimit = 0;
-        let totalCreditUsage = 0;
+      let totalCreditLimit = 0;
+      let totalCreditUsage = 0;
 
-        creditAccounts.forEach((account) => {
-          const limit = Number(account.balances?.limit) || 0;
-          const current = Number(account.balances?.current) || 0;
+      creditAccounts.forEach((account) => {
+        const limit = Number(account.balances?.limit) || 0;
+        const current = Number(account.balances?.current) || 0;
 
-          if (limit > 0) {
-            totalCreditLimit += limit;
-            totalCreditUsage += current;
-          }
-        });
-
-        // Preserve the existing scoring approach.
-        creditScore = 30;
-
-        if (totalCreditLimit > 0) {
-          const utilization = totalCreditUsage / totalCreditLimit;
-
-          if (utilization > 0.3) creditScore = 15;
-          if (utilization > 0.7) creditScore = 5;
+        if (limit > 0) {
+          totalCreditLimit += limit;
+          totalCreditUsage += current;
         }
-      } catch (error) {
-        console.error(
-          'Unable to fetch credit accounts for health score:',
-          error.response?.data || error.message
-        );
+      });
+
+      // Preserve the existing scoring approach.
+      creditScore = 30;
+
+      if (totalCreditLimit > 0) {
+        const utilization = totalCreditUsage / totalCreditLimit;
+
+        if (utilization > 0.3) creditScore = 15;
+        if (utilization > 0.7) creditScore = 5;
       }
     }
 
-    // Use the same combined transactions for savings and budget scores.
-    const transactions = await getCombinedTransactions(user, dateRange);
+    const allTransactions = await getCombinedTransactions(user);
+    const transactions = filterByPeriod(allTransactions, period);
 
     let totalIncome = 0;
     let totalExpenses = 0;
@@ -663,7 +554,8 @@ const getHealthScore = async (req, res) => {
       }
     }
 
-    const spending = buildSpendingByCategory(transactions);
+    // Budgets are monthly limits, so they are scored against the current month regardless of range.
+    const spending = buildSpendingByCategory(filterByPeriod(allTransactions, getMonthPeriod(now)));
 
     let budgetScore = 0;
 
@@ -702,9 +594,7 @@ const getHealthScore = async (req, res) => {
       error.response?.data || error.message
     );
 
-    res.status(500).json({
-      message: 'Failed to calculate score.',
-    });
+    sendFailure(res, error, 'Failed to calculate score.');
   }
 };
 
@@ -722,14 +612,16 @@ const getInsights = async (req, res) => {
       });
     }
 
-    const [transactions, bills] = await Promise.all([
+    const [transactions, bills, goals] = await Promise.all([
       getCombinedTransactions(user),
       Bill.find({ user: user._id }).lean(),
+      Goal.find({ user: user._id }).lean(),
     ]);
 
     const insights = buildInsights({
       transactions,
       budgets: user.budgets || [],
+      goals,
       bills,
       now: new Date(),
     });
@@ -741,9 +633,85 @@ const getInsights = async (req, res) => {
       error.response?.data || error.message
     );
 
-    res.status(500).json({
-      message: 'Failed to generate insights.',
+    sendFailure(res, error, 'Failed to generate insights.');
+  }
+};
+
+// --------------------------------------------------
+// DASHBOARD: TOTALS, CATEGORIES, BUDGETS AND LIST FOR ONE PERIOD
+// --------------------------------------------------
+
+const getDashboard = async (req, res) => {
+  try {
+    const user = await User.findById(req.user.id);
+
+    if (!user) {
+      return res.status(404).json({
+        message: 'User not found.',
+      });
+    }
+
+    const now = new Date();
+    const period = resolvePeriod(req.query.range || 'all', now);
+
+    if (!period) {
+      return res.status(400).json({ message: 'Invalid range.' });
+    }
+
+    // Manual rows stay available during a Plaid outage; bankStatus marks every figure below as incomplete.
+    const { bankStatus, transactions } = await loadCountedLedger(user);
+    const selected = filterByPeriod(transactions, period);
+    const budgetPeriod = getMonthPeriod(now);
+    const budgetSpending = buildSpendingByCategory(filterByPeriod(transactions, budgetPeriod));
+    const spending = buildSpendingByCategory(selected);
+
+    const categories = Object.keys(spending)
+      .map((name) => ({ name, value: roundCurrency(spending[name]) }))
+      .sort((a, b) => b.value - a.value);
+
+    const budgets = (user.budgets || []).map((budget) =>
+      buildBudgetStatus(
+        { category: budget.category, limit: budget.limit },
+        budgetSpending[normalizeCategory(budget.category)] || 0
+      )
+    );
+
+    const monthlySpent = Object.values(budgetSpending).reduce((total, value) => total + value, 0);
+    const monthlyBudget = user.monthlyBudgetLimit > 0
+      ? buildBudgetStatus({ category: 'OVERALL', limit: user.monthlyBudgetLimit }, monthlySpent)
+      : null;
+
+    const listItems = [...selected]
+      .sort((a, b) => (b.dateKey || '').localeCompare(a.dateKey || ''))
+      .map((transaction) => ({
+        id: transaction.id,
+        name: transaction.name,
+        amount: roundCurrency(Math.abs(Number(transaction.amount) || 0)),
+        type: transaction.type,
+        category: transaction.category,
+        date: transaction.dateKey,
+        source: transaction.source,
+      }));
+
+    res.json({
+      plaidLinked: Boolean(user.plaidAccessToken),
+      bankStatus,
+      range: period,
+      budgetPeriod,
+      totals: summarizeTotals(selected),
+      categories,
+      budgets,
+      monthlyBudget,
+      monthly: buildMonthlySeries(selected),
+      transactions: listItems,
     });
+  } catch (error) {
+    console.error(
+      'Error fetching dashboard:',
+      error.response?.data || error.message
+    );
+
+    sendFailure(res, error, 'Failed to fetch dashboard.');
   }
 };
 
@@ -762,6 +730,7 @@ module.exports = {
   getInvestments,
   getHealthScore,
   getInsights,
+  getDashboard,
   getCombinedTransactions,
   getCurrentSpending,
 };

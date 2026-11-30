@@ -1,24 +1,33 @@
 import React, { useState } from 'react';
-import axios from 'axios';
-import API_BASE_URL from '../config/api';
+import toast from 'react-hot-toast';
+import { api } from '../config/api';
+import { parsePositiveAmount, getApiErrorMessage } from '../utils/money';
 
 const BudgetForm = ({ onBudgetSet }) => {
   const [category, setCategory] = useState('FOOD_AND_DRINK');
   const [limit, setLimit] = useState('');
+  const [isSaving, setIsSaving] = useState(false);
 
   const onSubmit = async (e) => {
     e.preventDefault();
-    const config = {
-      headers: {
-        Authorization: `Bearer ${JSON.parse(localStorage.getItem('user')).token}`,
-      },
-    };
+
+    const parsedLimit = parsePositiveAmount(limit);
+    if (parsedLimit === null) {
+      toast.error('Enter a limit greater than zero.');
+      return;
+    }
+
+    setIsSaving(true);
     try {
-      await axios.post(`${API_BASE_URL}/api/budgets`, { category, limit }, config);
-      onBudgetSet(); // Notify parent to refetch data
+      await api.post('/api/budgets', { category, limit: parsedLimit });
+      toast.success('Budget saved');
+      onBudgetSet?.();
       setLimit('');
     } catch (error) {
       console.error('Failed to set budget', error);
+      toast.error(getApiErrorMessage(error, 'Could not save budget.'));
+    } finally {
+      setIsSaving(false);
     }
   };
 
@@ -39,9 +48,24 @@ const BudgetForm = ({ onBudgetSet }) => {
       </div>
       <div>
         <label className="block text-sm font-medium text-text-muted mb-1">Limit (₹)</label>
-        <input type="number" value={limit} onChange={(e) => setLimit(e.target.value)} placeholder="e.g., 500" className="field" required />
+        <input
+          type="number"
+          min="0"
+          step="0.01"
+          value={limit}
+          onChange={(e) => setLimit(e.target.value)}
+          placeholder="e.g., 500"
+          className="field"
+          required
+        />
       </div>
-      <button type="submit" className="w-full py-2 bg-secondary text-white font-semibold rounded-lg hover:bg-opacity-90 transition-colors shadow-lg shadow-green-500/20">Set Budget</button>
+      <button
+        type="submit"
+        disabled={isSaving}
+        className="w-full py-2 bg-secondary text-white font-semibold rounded-lg hover:bg-opacity-90 transition-colors shadow-lg shadow-green-500/20 disabled:opacity-50"
+      >
+        {isSaving ? 'Saving...' : 'Set Budget'}
+      </button>
     </form>
   );
 };

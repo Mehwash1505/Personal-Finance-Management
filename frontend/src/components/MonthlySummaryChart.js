@@ -1,14 +1,26 @@
 import React from 'react';
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
+import {
+  Bar,
+  CartesianGrid,
+  ComposedChart,
+  Legend,
+  Line,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
 import { formatCompactCurrency, formatCurrency } from '../utils/currency';
 
-const MonthlySummaryChart = ({ data }) => {
+const MonthlySummaryChart = ({ data, unavailable }) => {
   return (
     <div className="card p-6">
       <h2 className="text-xl font-semibold mb-4 text-text-light">Monthly Income vs. Expenses</h2>
-      {data?.length > 0 ? (
+      {unavailable ? (
+        <p className="text-text-muted">Monthly figures are unavailable until data loads.</p>
+      ) : data?.length > 0 ? (
         <ResponsiveContainer width="100%" height={300}>
-          <BarChart
+          <ComposedChart
             data={data}
             margin={{ top: 5, right: 16, left: 4, bottom: 5 }}
           >
@@ -23,10 +35,11 @@ const MonthlySummaryChart = ({ data }) => {
             <Legend wrapperStyle={{ color: 'rgb(var(--c-text-light))' }} />
             <Bar dataKey="Income" fill="#10B981" />
             <Bar dataKey="Expenses" fill="#3B82F6" />
-          </BarChart>
+            <Line dataKey="Net" name="Net cash flow" type="monotone" stroke="#F59E0B" strokeWidth={2} dot={{ r: 3 }} />
+          </ComposedChart>
         </ResponsiveContainer>
       ) : (
-        <p className="text-text-muted">No monthly data yet.</p>
+        <p className="text-text-muted">No transactions in this period.</p>
       )}
     </div>
   );

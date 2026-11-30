@@ -5,6 +5,7 @@ import toast from 'react-hot-toast';
 import { api } from '../config/api';
 
 const REQUEST_TIMEOUT_MS = 15000;
+const MAX_QUESTION_LENGTH = 2000;
 
 const QUICK_ASKS = [
   'Analyze my spending this month',
@@ -25,12 +26,20 @@ const AskAiPage = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, isReplying]);
 
-  const sendQuestion = async (text) => {
-    const question = text.trim();
-    if (!question || isReplying) return;
+  const getErrorText = (error) => {
+    if (error.code === 'ECONNABORTED') {
+      return 'Veritas took too long to respond. Please try again in a moment.';
+    }
+    if (!error.response) {
+      return "Can't reach Veritas right now. Check your connection and try again.";
+    }
+    if (error.response.status === 429) {
+      return error.response.data?.message || 'You are asking too quickly. Please wait a minute and try again.';
+    }
+    return error.response.data?.message || 'Sorry, I am having trouble connecting right now.';
+  };
 
-    setMessages((prev) => [...prev, { from: 'user', text: question }]);
-    setPrompt('');
+  const requestAnswer = async (question) => {
     setIsReplying(true);
 
     try {
@@ -45,15 +54,21 @@ const AskAiPage = () => {
         { from: 'ai', text: data.response, notice: data.notice, source: data.source },
       ]);
     } catch (error) {
-      const timedOut = error.code === 'ECONNABORTED';
-      const text = timedOut
-        ? 'Veritas took too long to respond. Please try again in a moment.'
-        : error.response?.data?.message || 'Sorry, I am having trouble connecting right now.';
+      const text = getErrorText(error);
       toast.error(text);
-      setMessages((prev) => [...prev, { from: 'ai', text }]);
+      setMessages((prev) => [...prev, { from: 'ai', text, error: true, question }]);
     } finally {
       setIsReplying(false);
     }
+  };
+
+  const sendQuestion = (text) => {
+    const question = text.trim();
+    if (!question || isReplying) return;
+
+    setMessages((prev) => [...prev, { from: 'user', text: question }]);
+    setPrompt('');
+    requestAnswer(question);
   };
 
   const handleSubmit = (e) => {
@@ -85,11 +100,23 @@ const AskAiPage = () => {
                 className={`max-w-[80%] whitespace-pre-line rounded-2xl px-4 py-3 text-sm leading-relaxed shadow-sm ${
                   msg.from === 'user'
                     ? 'rounded-br-sm bg-indigo-600 text-white'
-                    : 'rounded-bl-sm bg-surface-dark text-text-light'
+                    : msg.error
+                      ? 'rounded-bl-sm border border-rose-500/40 bg-rose-500/10 text-rose-200'
+                      : 'rounded-bl-sm bg-surface-dark text-text-light'
                 }`}
               >
                 {msg.text}
                 {msg.notice && <p className="mt-2 text-xs text-text-muted">{msg.notice}</p>}
+                {msg.error && msg.question && (
+                  <button
+                    type="button"
+                    disabled={isReplying}
+                    onClick={() => requestAnswer(msg.question)}
+                    className="mt-2 text-xs font-semibold text-rose-100 underline-offset-2 hover:underline disabled:opacity-50"
+                  >
+                    Try again
+                  </button>
+                )}
               </div>
             </div>
           ))}
@@ -99,7 +126,7 @@ const AskAiPage = () => {
               <span className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-emerald-400 to-indigo-600 text-xs font-bold text-white">
                 V
               </span>
-              <div className="rounded-2xl rounded-bl-sm bg-surface-dark px-4 py-3 text-sm text-text-muted">
+              <div role="status" aria-live="polite" className="rounded-2xl rounded-bl-sm bg-surface-dark px-4 py-3 text-sm text-text-muted">
                 <span className="animate-pulse">Veritas is thinking...</span>
               </div>
             </div>
@@ -128,7 +155,9 @@ const AskAiPage = () => {
               type="text"
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
-              placeholder="Ask about your spending, budgets, or how to save..."
+              placeholder="Ask about your spending, budgets, goals, bills or investments..."
+              aria-label="Your question"
+              maxLength={MAX_QUESTION_LENGTH}
               className="field"
               disabled={isReplying}
             />
@@ -141,6 +170,9 @@ const AskAiPage = () => {
               <PaperAirplaneIcon className="h-5 w-5" />
             </button>
           </form>
+          <p className="mt-2 text-xs text-text-muted">
+            Answers use only the transactions, budgets, goals, bills and holdings recorded in Veritas. Live bank balances and market prices are not tracked.
+          </p>
         </div>
       </div>
     </motion.div>

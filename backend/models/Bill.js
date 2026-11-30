@@ -27,7 +27,15 @@ const billSchema = mongoose.Schema(
     category: {
         type: String,
         default: 'Utilities'
-    }
+    },
+    isPaid: {
+      type: Boolean,
+      default: false,
+    },
+    paidAt: {
+      type: Date,
+      default: null,
+    },
   },
   {
     timestamps: true,

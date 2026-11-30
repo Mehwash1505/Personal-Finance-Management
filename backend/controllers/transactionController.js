@@ -1,12 +1,15 @@
 // controllers/transactionController.js
 const mongoose = require('mongoose');
 const Transaction = require('../models/Transaction.js');
+const User = require('../models/User.js');
 const { Parser } = require('json2csv');
 const { parseStatementCsv, StatementParseError } = require('../utils/statementParser.js');
 const {
   classifyRows,
   insertUniqueTransactions,
 } = require('../services/transactionImportService.js');
+const { BANK_STATUS, loadCountedLedger, toLedgerRow } = require('../services/budgetSpendService.js');
+const { summarizeTotals, toIstDateKey } = require('../services/financialCalculations.js');
 
 const TYPES = ['income', 'expense'];
 const MAX_CSV_LENGTH = 2 * 1024 * 1024;
@@ -267,35 +270,136 @@ const deleteTransaction = async (req, res) => {
   }
 };
 
-// @desc    Export manually added transactions as CSV
+const BANK_STATUS_HEADER = 'X-Bank-Data-Status';
+const INCOMPLETE_CSV_LABEL = 'INCOMPLETE DATA WARNING';
+const INCOMPLETE_CSV_NOTE =
+  'Bank transactions were unavailable when this file was exported. Bank rows are missing, so totals in this file are incomplete.';
+
+const CSV_FORMULA_PREFIX = /^[=+\-@\t\r]/;
+
+const neutralizeCsvFormula = (value) =>
+  typeof value === 'string' && CSV_FORMULA_PREFIX.test(value) ? `'${value}` : value;
+
+const toCsvSafeRow = (row) =>
+  Object.fromEntries(Object.entries(row).map(([key, value]) => [key, neutralizeCsvFormula(value)]));
+
+const formatExportDate = (dateKey, options) => {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateKey || '');
+
+  if (!match) return 'Date unavailable';
+
+  return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3])).toLocaleDateString('en-US', options);
+};
+
+// Same inclusion as the Transactions page; query filters are optional and mirror the list filters.
+const filterLedgerRows = (rows, { search, category, type, startDate, endDate }) => {
+  const normalizedType = type ? String(type).toLowerCase() : null;
+
+  if (normalizedType && !TYPES.includes(normalizedType)) {
+    return { error: 'type must be income or expense.' };
+  }
+
+  const fromKey = startDate ? toIstDateKey(startDate) : null;
+  const toKey = endDate ? toIstDateKey(endDate) : null;
+
+  if ((startDate && !fromKey) || (endDate && !toKey)) {
+    return { error: 'Invalid startDate or endDate.' };
+  }
+
+  const query = search ? String(search).trim().toLowerCase() : '';
+  const categoryFilter = category ? String(category).trim().toLowerCase() : '';
+
+  return {
+    rows: rows.filter(
+      (row) =>
+        (!query || row.name.toLowerCase().includes(query)) &&
+        (!categoryFilter || row.category.toLowerCase() === categoryFilter) &&
+        (!normalizedType || row.type === normalizedType) &&
+        (!fromKey || (row.date && row.date >= fromKey)) &&
+        (!toKey || (row.date && row.date <= toKey))
+    ),
+  };
+};
+
+const loadLedgerForExport = async (req) => {
+  const user = await User.findById(req.user.id);
+
+  if (!user) {
+    return { status: 404, message: 'User not found.' };
+  }
+
+  const { bankStatus, transactions } = await loadCountedLedger(user);
+  const filtered = filterLedgerRows(transactions.map(toLedgerRow), req.query);
+
+  if (filtered.error) {
+    return { status: 400, message: filtered.error };
+  }
+
+  return { bankStatus, rows: filtered.rows };
+};
+
+// @desc    Counted transactions (manual + bank) with bank availability, same rules as exports
+// @route   GET /api/transactions/ledger
+// @access  Private
+const getLedger = async (req, res) => {
+  try {
+    const user = await User.findById(req.user.id);
+
+    if (!user) {
+      return res.status(404).json({ message: 'User not found.' });
+    }
+
+    const { bankStatus, transactions } = await loadCountedLedger(user);
+
+    res.status(200).json({ bankStatus, transactions: transactions.map(toLedgerRow) });
+  } catch (error) {
+    console.error('Error loading transactions ledger:', error);
+    res.status(500).json({ message: 'Server Error' });
+  }
+};
+
+// @desc    Export counted transactions as CSV
 // @route   GET /api/transactions/export
 // @access  Private
 const exportTransactions = async (req, res) => {
   try {
-    const options = buildListOptions(req.user.id, req.query);
+    const result = await loadLedgerForExport(req);
 
-    if (options.error) {
-      return res.status(400).json({ message: options.error });
+    if (result.status) {
+      return res.status(result.status).json({ message: result.message });
     }
 
-    const transactions = await Transaction.find(options.filter)
-      .sort(options.sort)
-      .lean();
+    res.setHeader(BANK_STATUS_HEADER, result.bankStatus);
 
-    if (transactions.length === 0) {
-      return res.status(200).send("No manual transactions found to export.");
+    const incomplete = result.bankStatus === BANK_STATUS.UNAVAILABLE;
+
+    if (result.rows.length === 0 && !incomplete) {
+      return res.status(200).send('No transactions found to export.');
     }
 
     const fields = ['date', 'name', 'amount', 'category', 'type'];
     const json2csvParser = new Parser({ fields });
-    const formattedTransactions = transactions.map((t) => ({
-      ...t,
-      date: new Date(t.date || t.createdAt).toLocaleDateString(),
-    }));
+    const formattedTransactions = result.rows.map((t) =>
+      toCsvSafeRow({
+        ...t,
+        date: formatExportDate(t.date),
+      })
+    );
+
+    if (incomplete) {
+      formattedTransactions.push({
+        date: INCOMPLETE_CSV_LABEL,
+        name: INCOMPLETE_CSV_NOTE,
+        amount: '',
+        category: '',
+        type: '',
+      });
+    }
+
     const csv = json2csvParser.parse(formattedTransactions);
 
     res.header('Content-Type', 'text/csv');
-    res.attachment('manual_transactions.csv');
+    res.attachment(incomplete ? 'transactions_INCOMPLETE.csv' : 'transactions.csv');
     res.send(csv);
 
   } catch (error) {
@@ -309,32 +413,21 @@ const exportTransactions = async (req, res) => {
 // @access  Private
 const exportTransactionsPdf = async (req, res) => {
   try {
-    const options = buildListOptions(req.user.id, req.query);
+    const result = await loadLedgerForExport(req);
 
-    if (options.error) {
-      return res.status(400).json({ message: options.error });
+    if (result.status) {
+      return res.status(result.status).json({ message: result.message });
     }
 
-    const transactions = await Transaction.find(options.filter)
-      .sort(options.sort)
-      .lean();
+    const { bankStatus, rows: ledgerRows } = result;
+    const totals = summarizeTotals(ledgerRows);
 
-    const totals = transactions.reduce(
-      (acc, t) => {
-        const amount = Math.abs(Number(t.amount) || 0);
+    res.setHeader(BANK_STATUS_HEADER, bankStatus);
 
-        if (t.type === 'income') acc.income += amount;
-        else if (t.type === 'expense') acc.expenses += amount;
-
-        return acc;
-      },
-      { income: 0, expenses: 0 }
-    );
-
-    const rows = transactions.length
-      ? transactions
+    const rows = ledgerRows.length
+      ? ledgerRows
           .map((t) => {
-            const date = new Date(t.date || t.createdAt).toLocaleDateString('en-US', {
+            const date = formatExportDate(t.date, {
               year: 'numeric',
               month: 'short',
               day: 'numeric',
@@ -344,12 +437,17 @@ const exportTransactionsPdf = async (req, res) => {
   <td>${escapeHtml(date)}</td>
   <td>${escapeHtml(t.name)}</td>
   <td>${escapeHtml(t.category)}</td>
-  <td>${escapeHtml(String(t.type).toLowerCase())}</td>
-  <td class="num">${Math.abs(Number(t.amount) || 0).toFixed(2)}</td>
+  <td>${escapeHtml(t.type)}</td>
+  <td class="num">${t.amount.toFixed(2)}</td>
 </tr>`;
           })
           .join('\n')
       : '<tr><td colspan="5" class="empty">No transactions found for the selected filters.</td></tr>';
+
+    const bankNotice =
+      bankStatus === BANK_STATUS.UNAVAILABLE
+        ? '<div class="notice">Bank transactions were unavailable when this report was generated. It contains manual transactions only, so the totals are incomplete.</div>'
+        : '';
 
     const html = `<!doctype html>
 <html lang="en">
@@ -369,16 +467,18 @@ const exportTransactionsPdf = async (req, res) => {
   th { background: #f4f4f4; }
   .num { text-align: right; font-variant-numeric: tabular-nums; }
   .empty { text-align: center; color: #777; padding: 20px; }
+  .notice { border: 1px solid #c0392b; color: #c0392b; border-radius: 6px; padding: 10px 14px; margin-bottom: 20px; font-size: 13px; }
   @media print { body { margin: 12mm; } }
 </style>
 </head>
 <body>
   <h1>Transactions Report</h1>
-  <div class="meta">Generated ${escapeHtml(new Date().toLocaleString('en-US'))} &middot; ${transactions.length} transaction(s)</div>
+  <div class="meta">Generated ${escapeHtml(new Date().toLocaleString('en-US'))} &middot; ${ledgerRows.length} transaction(s)</div>
+  ${bankNotice}
   <div class="summary">
     <div class="card"><span>Income</span><strong>${totals.income.toFixed(2)}</strong></div>
     <div class="card"><span>Expenses</span><strong>${totals.expenses.toFixed(2)}</strong></div>
-    <div class="card"><span>Net</span><strong>${(totals.income - totals.expenses).toFixed(2)}</strong></div>
+    <div class="card"><span>Net cash flow</span><strong>${totals.netCashFlow.toFixed(2)}</strong></div>
   </div>
   <table>
     <thead>
@@ -455,6 +555,7 @@ module.exports = {
   addTransaction,
   updateTransaction,
   deleteTransaction,
+  getLedger,
   exportTransactions,
   exportTransactionsPdf,
   importStatement,

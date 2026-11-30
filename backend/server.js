@@ -1,6 +1,8 @@
 
 const dotenv = require('dotenv');
 const path = require('path');
+const crypto = require('crypto');
+const { assertRequiredSecrets } = require('./config/env.js');
 
 // Load environment variables first
 if (process.env.NODE_ENV !== 'production') {
@@ -24,6 +26,7 @@ const connectDB = require('./db.js');
 const transactionRoutes = require('./routes/transactionRoutes');
 const goalRoutes = require('./routes/goalRoutes');
 const billRoutes = require('./routes/billRoutes');
+const investmentRoutes = require('./routes/investmentRoutes');
 const { runChecks } = require('./services/notificationService');
 const userRoutes = require('./routes/userRoutes');
 const plaidRoutes = require('./routes/plaidRoutes');
@@ -61,7 +64,8 @@ const corsOptions = {
   },
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization']
+  allowedHeaders: ['Content-Type', 'Authorization'],
+  exposedHeaders: ['X-Bank-Data-Status'],
 };
 
 app.use(cors(corsOptions));
@@ -136,22 +140,6 @@ const PORT = process.env.PORT || 5000;
 
 // Routes
 app.use(
-  '/api/users/login',
-  createRateLimiter({
-    windowMs: 15 * 60 * 1000,
-    max: 20,
-    message: 'Too many login attempts. Please try again later.',
-  })
-);
-app.use(
-  '/api/users/verify-2fa',
-  createRateLimiter({
-    windowMs: 15 * 60 * 1000,
-    max: 20,
-    message: 'Too many verification attempts. Please try again later.',
-  })
-);
-app.use(
   '/api/aa/verify-consent',
   createRateLimiter({
     windowMs: 15 * 60 * 1000,
@@ -174,10 +162,31 @@ app.use('/api/budgets', budgetRoutes);
 app.use('/api/transactions', transactionRoutes);
 app.use('/api/goals', goalRoutes);
 app.use('/api/bills', billRoutes);
+app.use('/api/investments', investmentRoutes);
 app.use('/api/ai', aiRoutes);
 app.use('/api/aa', aaRoutes);
 
-app.get('/api/test-notifications', async (req, res) => {
+const requireJobSecret = (req, res, next) => {
+  const expected = process.env.ADMIN_JOB_SECRET;
+
+  if (!expected) {
+    return res.status(404).json({ message: 'Not found' });
+  }
+
+  const provided = Buffer.from(req.get('x-admin-job-secret') || '');
+  const expectedBuffer = Buffer.from(expected);
+
+  if (
+    provided.length !== expectedBuffer.length ||
+    !crypto.timingSafeEqual(provided, expectedBuffer)
+  ) {
+    return res.status(401).json({ message: 'Unauthorized' });
+  }
+
+  next();
+};
+
+app.get('/api/test-notifications', requireJobSecret, async (req, res) => {
   console.log('Manually triggering notification checks...');
 
   try {
@@ -204,6 +213,10 @@ app.use((err, req, res, next) => {
     message: status < 500 ? err.message : 'Server Error',
   });
 });
+
+if (!isTest) {
+  assertRequiredSecrets();
+}
 
 // Start server (skipped in tests: no listener, mailer, or cron jobs)
 const server = isTest

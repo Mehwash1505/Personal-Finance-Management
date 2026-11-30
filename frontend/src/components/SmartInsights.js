@@ -129,7 +129,8 @@ const SmartInsights = () => {
 
   return (
     <div className="card p-6">
-      <h2 className="text-xl font-semibold mb-4 text-text-light">Smart Insights</h2>
+      <h2 className="text-xl font-semibold text-text-light">Smart Insights</h2>
+      <p className="text-xs text-text-muted mb-4">All time, not affected by the date filter</p>
       {renderBody()}
       {status === 'ready' && renderRecurring()}
     </div>

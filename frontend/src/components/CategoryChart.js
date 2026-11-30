@@ -16,31 +16,27 @@ const COLORS = [
   '#6366F1',
 ];
 
-const CategoryChart = ({ transactions }) => {
-  const data = useMemo(() => {
-    const totals = {};
-
-    transactions.forEach((t) => {
-      if (t.type !== 'expense') return;
-      const label = formatCategoryLabel(t.category);
-      totals[label] = (totals[label] || 0) + t.amount;
-    });
-
-    return Object.entries(totals)
-      .map(([name, value]) => ({ name, value }))
-      .sort((a, b) => b.value - a.value);
-  }, [transactions]);
+const CategoryChart = ({ categories, unavailable, periodLabel }) => {
+  const data = useMemo(
+    () => categories.map(({ name, value }) => ({ name: formatCategoryLabel(name), value })),
+    [categories]
+  );
 
   const total = data.reduce((sum, item) => sum + item.value, 0);
 
   return (
     <div className="bg-surface/80 backdrop-blur-xl border border-border p-6 rounded-xl shadow-2xl">
       <div className="flex justify-between items-baseline mb-4">
-        <h2 className="text-xl font-semibold text-text-light">Spending by Category</h2>
-        <span className="text-sm text-text-muted">{formatCurrency(total)} total</span>
+        <div>
+          <h2 className="text-xl font-semibold text-text-light">Spending by Category</h2>
+          {periodLabel && <p className="text-xs text-text-muted">{periodLabel}</p>}
+        </div>
+        {!unavailable && <span className="text-sm text-text-muted">{formatCurrency(total)} total</span>}
       </div>
 
-      {data.length > 0 ? (
+      {unavailable ? (
+        <p className="text-text-muted">Category breakdown is unavailable until bank data loads.</p>
+      ) : data.length > 0 ? (
         <ResponsiveContainer width="100%" height={300}>
           <PieChart>
             <Pie

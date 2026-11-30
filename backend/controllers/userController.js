@@ -5,11 +5,42 @@ const User = require('../models/User.js');
 const speakeasy = require('speakeasy');
 const qrcode = require('qrcode');
 
-// Generate JWT
-const generateToken = (id) => {
-  return jwt.sign({ id }, process.env.JWT_SECRET, {
-    expiresIn: '30d',
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+const isNonEmptyString = (value) => typeof value === 'string' && value.trim().length > 0;
+
+const isString = (value) => typeof value === 'string' && value.length > 0;
+
+const TOTP_WINDOW = 1;
+const TOTP_STEP_SECONDS = 30;
+
+// Accepts a TOTP code once: a code whose time step was already used is rejected, so a
+// shoulder-surfed or intercepted code cannot be replayed within its validity window.
+const consumeTotp = (user, token) => {
+  const match = speakeasy.totp.verifyDelta({
+    secret: user.twoFactorSecret.base32,
+    encoding: 'base32',
+    token,
+    window: TOTP_WINDOW,
   });
+
+  if (!match) return false;
+
+  const counter = Math.floor(Date.now() / 1000 / TOTP_STEP_SECONDS) + match.delta;
+
+  if (user.twoFactorLastCounter != null && counter <= user.twoFactorLastCounter) return false;
+
+  user.twoFactorLastCounter = counter;
+  return true;
+};
+
+// Generate JWT
+const generateToken = (user) => {
+  return jwt.sign(
+    { id: user._id, tokenVersion: user.tokenVersion ?? 0 },
+    process.env.JWT_SECRET,
+    { expiresIn: '30d' }
+  );
 };
 
 // Register User
@@ -17,11 +48,20 @@ const registerUser = async (req, res) => {
   try {
     const { name, email, password } = req.body;
 
-    if (!name || !email || !password) {
+    if (!isNonEmptyString(name) || !isNonEmptyString(email) || !isString(password)) {
       return res.status(400).json({ message: 'Please add all fields' });
     }
 
-    const userExists = await User.findOne({ email });
+    if (!EMAIL_PATTERN.test(email.trim())) {
+      return res.status(400).json({ message: 'Please enter a valid email address' });
+    }
+
+    if (password.length < 8) {
+      return res.status(400).json({ message: 'Password must be at least 8 characters' });
+    }
+
+    const normalizedEmail = email.trim().toLowerCase();
+    const userExists = await User.findOne({ email: normalizedEmail });
 
     if (userExists) {
       return res.status(400).json({ message: 'User already exists' });
@@ -32,7 +72,7 @@ const registerUser = async (req, res) => {
 
     const user = await User.create({
       name,
-      email,
+      email: normalizedEmail,
       password: hashedPassword,
     });
 
@@ -40,7 +80,7 @@ const registerUser = async (req, res) => {
       _id: user.id,
       name: user.name,
       email: user.email,
-      token: generateToken(user._id),
+      token: generateToken(user),
     });
   } catch (error) {
     console.error('Registration error:', error);
@@ -53,11 +93,11 @@ const loginUser = async (req, res) => {
   try {
     const { email, password } = req.body;
 
-    if (!email || !password) {
+    if (!isNonEmptyString(email) || !isString(password)) {
       return res.status(400).json({ message: 'Email and password are required' });
     }
 
-    const user = await User.findOne({ email });
+    const user = await User.findOne({ email: email.trim().toLowerCase() });
 
     // Prevent bcrypt from receiving undefined values
     if (!user || !user.password) {
@@ -88,7 +128,7 @@ const loginUser = async (req, res) => {
       _id: user.id,
       name: user.name,
       email: user.email,
-      token: generateToken(user._id),
+      token: generateToken(user),
       notificationPreferences: user.notificationPreferences,
       isTwoFactorEnabled: user.isTwoFactorEnabled,
     });
@@ -143,7 +183,7 @@ const changePassword = async (req, res) => {
   try {
     const { oldPassword, newPassword, confirmPassword } = req.body;
 
-    if (!oldPassword || !newPassword || !confirmPassword) {
+    if (!isString(oldPassword) || !isString(newPassword) || !isString(confirmPassword)) {
       return res.status(400).json({ message: 'Please fill all password fields' });
     }
 
@@ -168,11 +208,22 @@ const changePassword = async (req, res) => {
     }
 
     const salt = await bcrypt.genSalt(10);
-    user.password = await bcrypt.hash(newPassword, salt);
+    const hashedPassword = await bcrypt.hash(newPassword, salt);
 
-    await user.save();
+    const updated = await User.findOneAndUpdate(
+      { _id: user._id, password: user.password },
+      { $set: { password: hashedPassword }, $inc: { tokenVersion: 1 } },
+      { new: true }
+    ).select('tokenVersion');
 
-    return res.status(200).json({ message: 'Password changed successfully' });
+    if (!updated) {
+      return res.status(409).json({ message: 'Password was changed elsewhere. Please try again.' });
+    }
+
+    return res.status(200).json({
+      message: 'Password changed successfully',
+      token: generateToken(updated),
+    });
   } catch (error) {
     console.error('Change password error:', error);
     return res.status(500).json({ message: 'Password change failed' });
@@ -188,6 +239,10 @@ const generate2FASecret = async (req, res) => {
       return res.status(404).json({ message: 'User not found' });
     }
 
+    if (user.isTwoFactorEnabled) {
+      return res.status(400).json({ message: 'Disable 2FA before generating a new secret' });
+    }
+
     const secret = speakeasy.generateSecret({
       name: `PFM Dashboard (${user.email})`,
     });
@@ -196,6 +251,7 @@ const generate2FASecret = async (req, res) => {
       base32: secret.base32,
       otpauth_url: secret.otpauth_url,
     };
+    user.twoFactorLastCounter = undefined;
 
     await user.save();
 
@@ -213,7 +269,7 @@ const verify2FA = async (req, res) => {
   try {
     const { token } = req.body;
 
-    if (!token) {
+    if (!isNonEmptyString(token)) {
       return res.status(400).json({ message: '2FA token is required' });
     }
 
@@ -227,14 +283,7 @@ const verify2FA = async (req, res) => {
       return res.status(400).json({ message: 'Generate a 2FA secret first' });
     }
 
-    const isVerified = speakeasy.totp.verify({
-      secret: user.twoFactorSecret.base32,
-      encoding: 'base32',
-      token,
-      window: 1,
-    });
-
-    if (!isVerified) {
+    if (!consumeTotp(user, token)) {
       return res.status(400).json({ message: 'Invalid 2FA token. Please try again.' });
     }
 
@@ -261,14 +310,35 @@ const verify2FA = async (req, res) => {
 // Disable 2FA
 const disable2FA = async (req, res) => {
   try {
+    const { password, token } = req.body;
+
+    if (typeof password !== 'string' || !password || typeof token !== 'string' || !token) {
+      return res.status(400).json({ message: 'Password and 2FA code are required' });
+    }
+
     const user = await User.findById(req.user.id);
 
     if (!user) {
       return res.status(404).json({ message: 'User not found' });
     }
 
+    if (!user.isTwoFactorEnabled || !user.twoFactorSecret?.base32) {
+      return res.status(400).json({ message: '2FA is not enabled' });
+    }
+
+    const isPasswordMatch = await bcrypt.compare(password, user.password);
+
+    if (!isPasswordMatch) {
+      return res.status(400).json({ message: 'Incorrect password' });
+    }
+
+    if (!consumeTotp(user, token)) {
+      return res.status(400).json({ message: 'Invalid 2FA code' });
+    }
+
     user.isTwoFactorEnabled = false;
     user.twoFactorSecret = undefined;
+    user.twoFactorLastCounter = undefined;
 
     await user.save();
 
@@ -294,7 +364,7 @@ const verify2FALogin = async (req, res) => {
   try {
     const { tempToken, token } = req.body;
 
-    if (!tempToken || !token) {
+    if (!isNonEmptyString(tempToken) || !isNonEmptyString(token)) {
       return res.status(400).json({ message: 'Temporary token and 2FA code are required' });
     }
 
@@ -310,22 +380,17 @@ const verify2FALogin = async (req, res) => {
       return res.status(401).json({ message: 'User not found or 2FA not enabled' });
     }
 
-    const isVerified = speakeasy.totp.verify({
-      secret: user.twoFactorSecret.base32,
-      encoding: 'base32',
-      token,
-      window: 1,
-    });
-
-    if (!isVerified) {
+    if (!consumeTotp(user, token)) {
       return res.status(400).json({ message: 'Invalid 2FA token' });
     }
+
+    await user.save();
 
     return res.json({
       _id: user.id,
       name: user.name,
       email: user.email,
-      token: generateToken(user._id),
+      token: generateToken(user),
       notificationPreferences: user.notificationPreferences,
       isTwoFactorEnabled: user.isTwoFactorEnabled,
     });

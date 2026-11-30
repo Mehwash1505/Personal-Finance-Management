@@ -17,6 +17,10 @@ const userSchema = mongoose.Schema(
       type: String,
       required: [true, 'Please add a password'],
     },
+    tokenVersion: {
+      type: Number,
+      default: 0,
+    },
     plaidAccessToken: {
       type: String,
       required: false, // Not required at registration
@@ -33,14 +37,32 @@ const userSchema = mongoose.Schema(
       },
     ],
 
+    monthlyBudgetLimit: {
+      type: Number,
+      min: 0,
+    },
+
     notificationPreferences: {
       sendBillAlerts: { type: Boolean, default: true },
       sendBudgetAlerts: { type: Boolean, default: true },
     },
 
+    budgetAlertLog: [
+      {
+        _id: false,
+        period: { type: String, required: true },
+        category: { type: String, required: true },
+        threshold: { type: Number, required: true },
+        sentAt: { type: Date, default: Date.now },
+      },
+    ],
+
     twoFactorSecret: {
       base32: { type: String },
       otpauth_url: { type: String },
+    },
+    twoFactorLastCounter: {
+      type: Number,
     },
     isTwoFactorEnabled: {
       type: Boolean,

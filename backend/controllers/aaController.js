@@ -36,6 +36,13 @@ const SANDBOX_FEED = [
 
 const isSetuConfigured = () => Boolean(process.env.SETU_CLIENT_ID && process.env.SETU_CLIENT_SECRET);
 
+// Setu creates a real consent, but the balance and transactions are still generated locally,
+// so the simulation must stay off whenever Setu is configured.
+const isAaSimulationEnabled = () =>
+  process.env.AA_SIMULATION_ENABLED === 'true' &&
+  process.env.NODE_ENV !== 'production' &&
+  !isSetuConfigured();
+
 const createSetuConsent = async ({ mobile, aaHandle }) => {
   const response = await fetch(`${SETU_BASE_URL}/v2/consents`, {
     method: 'POST',
@@ -119,12 +126,8 @@ const serializeAccount = (account) => ({
   consentId: account.consentId,
   consentStatus: account.consentStatus,
   lastSynced: account.lastSynced,
+  isSimulated: true,
 });
-
-const sumActiveBalances = (user) =>
-  (user.linkedIndianAccounts || [])
-    .filter((account) => account.consentStatus === 'ACTIVE')
-    .reduce((total, account) => total + (Number(account.balance) || 0), 0);
 
 const findAccount = (user, consentId, statuses) =>
   user.linkedIndianAccounts.find(
@@ -316,5 +319,5 @@ module.exports = {
   syncConsent,
   revokeConsent,
   getAccounts,
-  sumActiveBalances,
+  isAaSimulationEnabled,
 };

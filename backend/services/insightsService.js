@@ -1,3 +1,10 @@
+const { normalizeCategory } = require('../utils/categories.js');
+const {
+  buildSpendingByCategory,
+  buildBudgetStatus,
+  buildGoalProgress,
+} = require('./financialCalculations.js');
+
 const SPIKE_THRESHOLD = 0.15;
 const LOW_SAVINGS_RATE = 0.1;
 const HIGH_SAVINGS_RATE = 0.2;
@@ -6,9 +13,6 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 const formatINR = (value) =>
   new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(Number(value) || 0);
-
-const normalizeCategory = (category) =>
-  String(category || 'UNCATEGORIZED').trim().toUpperCase();
 
 const sum = (values) => values.reduce((total, value) => total + value, 0);
 
@@ -23,21 +27,7 @@ const isInRange = (date, { start, end }) => {
   return !Number.isNaN(time) && time >= start && time < end;
 };
 
-const buildCategoryTotals = (transactions) =>
-  transactions.reduce((acc, transaction) => {
-    if (transaction.type !== 'expense') {
-      return acc;
-    }
-
-    const category = normalizeCategory(transaction.category);
-
-    acc[category] =
-      (acc[category] || 0) + Math.abs(Number(transaction.amount) || 0);
-
-    return acc;
-  }, {});
-
-const buildInsights = ({ transactions, budgets, bills, now }) => {
+const buildInsights = ({ transactions, budgets, goals = [], bills, now }) => {
   const insights = [];
   const year = now.getUTCFullYear();
   const month = now.getUTCMonth();
@@ -52,8 +42,8 @@ const buildInsights = ({ transactions, budgets, bills, now }) => {
     isInRange(t.date, previousRange)
   );
 
-  const currentSpending = buildCategoryTotals(currentTransactions);
-  const previousSpending = buildCategoryTotals(previousTransactions);
+  const currentSpending = buildSpendingByCategory(currentTransactions);
+  const previousSpending = buildSpendingByCategory(previousTransactions);
 
   const currentExpenses = sum(Object.values(currentSpending));
   const previousExpenses = sum(Object.values(previousSpending));
@@ -113,14 +103,51 @@ const buildInsights = ({ transactions, budgets, bills, now }) => {
   budgets.forEach((budget) => {
     const category = normalizeCategory(budget.category);
     const limit = Number(budget.limit) || 0;
-    const spent = currentSpending[category] || 0;
 
-    if (limit > 0 && spent > limit) {
+    if (limit <= 0) return;
+
+    const status = buildBudgetStatus({ category, limit }, currentSpending[category] || 0);
+
+    if (status.status === 'over') {
       insights.push({
         type: 'warning',
         title: 'Budget Warning',
         category: 'budget',
-        message: `You have exceeded your ${category} budget by ${formatINR(spent - limit)}.`,
+        message: `You have exceeded your ${category} budget by ${formatINR(status.overBy)}.`,
+      });
+    } else if (status.status === 'near') {
+      insights.push({
+        type: 'info',
+        title: 'Budget Nearing Limit',
+        category: 'budget',
+        message: `You have used ${status.percentUsed}% of your ${category} budget, with ${formatINR(status.remaining)} left.`,
+      });
+    }
+  });
+
+  goals.forEach((goal) => {
+    const progress = buildGoalProgress(goal, now);
+
+    if (progress.status === 'completed') {
+      insights.push({
+        type: 'success',
+        title: 'Goal Reached',
+        category: 'goals',
+        message: `You reached your "${goal.name}" goal of ${formatINR(progress.targetAmount)}.`,
+      });
+    } else if (progress.status === 'behind') {
+      insights.push({
+        type: 'warning',
+        title: 'Goal Behind Schedule',
+        category: 'goals',
+        message: `"${goal.name}" is behind schedule. Save ${formatINR(progress.requiredMonthly)} a month to reach it by the deadline.`,
+      });
+    } else if (progress.status === 'overdue') {
+      insights.push({
+        type: 'warning',
+        title: 'Goal Overdue',
+        category: 'goals',
+        message: `"${goal.name}" passed its deadline with ${formatINR(progress.remaining)} still to save.`,
       });
     }
   });
@@ -131,7 +158,7 @@ const buildInsights = ({ transactions, budgets, bills, now }) => {
   bills.forEach((bill) => {
     const due = new Date(bill.dueDate).getTime();
 
-    if (Number.isNaN(due) || due < todayStart || due > windowEnd) {
+    if (bill.isPaid || Number.isNaN(due) || due < todayStart || due > windowEnd) {
       return;
     }
 
